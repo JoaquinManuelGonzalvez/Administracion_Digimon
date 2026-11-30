@@ -1,0 +1,22 @@
+# Entorno virtual
+.env/
+env/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Credenciales y configuración local (NUNCA se suben)
+.env
+
+# Bases de datos locales
+*.db
+*.sqlite3
+
+# Registros
+*.log
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
