@@ -4,8 +4,8 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: [Fase N - nombre]
-- Última actualización: [fecha]
+- Fase actual: [Fase 1 - Diseño con la IA]
+- Última actualización: [30/11/2026]
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
 - Python: [3.13.14]
@@ -40,13 +40,22 @@ Administracion_Digimon/
 ├── scripts/                # seed.py, crear_admin.py...
 └── tests/
 
-## 5. Modelo de datos
+## 5. Modelo de datos (alternativa A)
 | Tabla | Campos principales | Relaciones |
 |-------|--------------------|------------|
-| [..]  | [..]               | [..]       |
+| etapas | id (PK), nombre (único) | 1:N con digimones |
+| atributos | id (PK), nombre (único) | 1:N con digimones |
+| tipos | id (PK), nombre (único) | 1:N con digimones |
+| digimones | id (PK), nombre (único, obligatorio), descripcion, etapa_id (FK, opcional), atributo_id (FK, obligatorio), tipo_id (FK, obligatorio) | N:1 con etapas, atributos y tipos; N:M con usuarios a través de favoritos |
+| usuarios | id (PK), nombre_usuario (único), password_hash, rol ("admin" o "usuario") | N:M con digimones a través de favoritos |
+| favoritos | usuario_id (PK, FK), digimon_id (PK, FK) | Tabla de asociación (Table + relationship secondary) |
+
+Reglas de borrado:
+- Al borrar un Digimon se borran sus favoritos (ondelete="CASCADE").
+- No se puede borrar una etapa, atributo o tipo en uso (RESTRICT).
 
 ## 6. Decisiones tomadas
-- [fecha] [decisión] - [motivo]
+- 03/12/26 Modelo de datos: alternativa A (rol como columna, favoritos como tabla de asociación) - cumple los requisitos con menos tablas y menos código; la N:M con secondary es la más sencilla para empezar con el ORM
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
