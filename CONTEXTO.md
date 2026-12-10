@@ -10,7 +10,7 @@
 ## 2. Versiones (OBLIGATORIO RESPETAR)
 - Python: [3.13.14]
 - Flet: 1.0 (compatible con 1.0). Versión instalada (pip show flet): [1.0.0]
-- SQLAlchemy: 2.0.0 (DeclarativeBase, Mapped, mapped_column, select())
+- SQLAlchemy: 2.0.59 (DeclarativeBase, Mapped, mapped_column, select())
 - Base de datos actual: [SQLite: archivo xxx.db]  |  Futuro: MariaDB/MySQL
 - Sistema operativo / editor: [..]
 
