@@ -22,6 +22,7 @@
 - Si no estás seguro de que algo exista en mi versión, dímelo. No lo inventes.
 
 ## 4. Estructura de carpetas
+```text
 Administracion_Digimon/
 ├── main.py                      # arranca Flet y muestra la primera pantalla (login)
 ├── config.py                    # lee .env y expone DATABASE_URL y demás ajustes
@@ -71,6 +72,7 @@ Administracion_Digimon/
 └── tests/
     ├── test_repositories.py     # prueba los repositorios con una base de datos de prueba
     └── test_auth_service.py     # prueba el registro, el login y el hash
+```
 
 ## 5. Modelo de datos (alternativa A)
 | Tabla | Campos principales | Relaciones |
