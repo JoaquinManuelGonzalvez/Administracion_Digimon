@@ -4,15 +4,17 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: [Fase 1 - Diseño con la IA]
-- Última actualización: [30/11/2026]
+- Fase actual: Fase 3 - Esqueleto de la interfaz
+- Última actualización: 10/12/2026
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
-- Python: [3.13.14]
-- Flet: 1.0 (compatible con 1.0). Versión instalada (pip show flet): [1.0.0]
+- Python: 3.13.14
+- Flet: 1.0 (compatible con 1.0). Versión instalada (pip show flet): 1.0.0
 - SQLAlchemy: 2.0.59 (DeclarativeBase, Mapped, mapped_column, select())
-- Base de datos actual: [SQLite: archivo xxx.db]  |  Futuro: MariaDB/MySQL
-- Sistema operativo / editor: [..]
+- python-dotenv: para leer el .env desde config.py
+- Base de datos actual: SQLite (archivo digimon.db)  |  Futuro: MariaDB/MySQL
+- Sistema operativo / editor: Windows / VS Code
+- Entorno virtual: carpeta `env` en la raíz del proyecto
 
 ## 3. PROHIBIDO (sintaxis antigua)
 - Flet: ft.app(target=main), ElevatedButton, ft.colors, error_text, page.go, page.open, Dropdown on_change
@@ -21,55 +23,94 @@
 
 ## 4. Estructura de carpetas
 Administracion_Digimon/
-├── main.py                 # punto de entrada (configura la página)
-├── config.py               # lee la configuración desde .env
-├── .env                    # NO se sube a Git (credenciales)
-├── .env.example            # plantilla sin datos reales (sí se sube)
+├── main.py                      # arranca Flet y muestra la primera pantalla (login)
+├── config.py                    # lee .env y expone DATABASE_URL y demás ajustes
+├── .env                         # DATABASE_URL real y credenciales (NO se sube)
+├── .env.example                 # mismas variables sin valores reales (sí se sube)
 ├── .gitignore
-├── requirements.txt        # versiones fijadas
-├── CONTEXTO.md             # contexto para la IA
-├── BITACORA.md             # registro del trabajo con IA
+├── requirements.txt
+├── CONTEXTO.md
+├── BITACORA.md
 ├── README.md
+├── modelo_de_datos.md           # diagrama y descripción del modelo de datos
+├── env/                         # entorno virtual (ignorado por Git)
 ├── app/
-│   ├── database.py         # engine y sesiones
-│   ├── models.py           # modelos SQLAlchemy
-│   ├── repositories/       # acceso a datos (CRUD, búsquedas)
-│   ├── services/           # lógica de negocio (login, importación API)
-│   ├── views/              # pantallas de Flet
-│   └── components/         # Reusable UI components
-├── scripts/                # seed.py, crear_admin.py...
+│   ├── __init__.py
+│   ├── database.py              # engine, fábrica de sesiones y Base (DeclarativeBase)
+│   ├── models.py                # Etapa, Atributo, Tipo, Digimon, Usuario y tabla favoritos
+│   ├── schemas.py               # objetos simples (dataclasses) que reciben las pantallas
+│   ├── repositories/
+│   │   ├── __init__.py
+│   │   ├── catalogo_repository.py   # leer etapas, atributos y tipos (para los desplegables)
+│   │   ├── digimon_repository.py    # CRUD, búsqueda, filtros, orden y paginación
+│   │   ├── usuario_repository.py    # buscar por nombre, crear, listar, cambiar rol
+│   │   └── favorito_repository.py   # marcar, desmarcar y listar favoritos
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── auth_service.py      # registro, login, hash de contraseñas, mensaje genérico
+│   │   └── sesion.py            # usuario conectado y comprobación de permisos por rol
+│   ├── views/
+│   │   ├── __init__.py
+│   │   ├── login_view.py
+│   │   ├── registro_view.py
+│   │   ├── digimon_lista_view.py    # listado con búsqueda, filtros, orden y paginación
+│   │   ├── digimon_form_view.py     # crear y editar (solo admin)
+│   │   ├── favoritos_view.py
+│   │   └── usuarios_view.py         # lista de usuarios y cambio de rol (solo admin)
+│   └── components/
+│       ├── __init__.py
+│       ├── tabla_paginada.py        # tabla con columnas ordenables y paginación
+│       ├── barra_filtros.py         # búsqueda por nombre y desplegables de filtros
+│       ├── dialogo_confirmacion.py  # «¿Seguro que quieres borrar…?»
+│       └── barra_navegacion.py      # menú que muestra solo las opciones del rol
+├── scripts/
+│   ├── crear_tablas.py          # crea las tablas en la base de datos configurada
+│   ├── seed.py                  # rellena etapas, atributos y tipos (requisito 9)
+│   ├── crear_admin.py           # crea el primer administrador (requisito 3)
+│   └── probar_orm.py            # prueba del ORM: crea tablas, inserta datos y prueba el CRUD
 └── tests/
+    ├── test_repositories.py     # prueba los repositorios con una base de datos de prueba
+    └── test_auth_service.py     # prueba el registro, el login y el hash
 
 ## 5. Modelo de datos (alternativa A)
 | Tabla | Campos principales | Relaciones |
 |-------|--------------------|------------|
-| etapas | id (PK), nombre (único) | 1:N con digimones |
-| atributos | id (PK), nombre (único) | 1:N con digimones |
-| tipos | id (PK), nombre (único) | 1:N con digimones |
-| digimones | id (PK), nombre (único, obligatorio), descripcion, etapa_id (FK, opcional), atributo_id (FK, obligatorio), tipo_id (FK, obligatorio) | N:1 con etapas, atributos y tipos; N:M con usuarios a través de favoritos |
-| usuarios | id (PK), nombre_usuario (único), password_hash, rol ("admin" o "usuario") | N:M con digimones a través de favoritos |
+| etapas | id (PK), nombre (50, único) | 1:N con digimones |
+| atributos | id (PK), nombre (50, único) | 1:N con digimones |
+| tipos | id (PK), nombre (50, único) | 1:N con digimones |
+| digimones | id (PK), nombre (50, único, obligatorio), descripcion (texto), etapa_id (FK, opcional), atributo_id (FK, obligatorio), tipo_id (FK, obligatorio) | N:1 con etapas, atributos y tipos; N:M con usuarios a través de favoritos |
+| usuarios | id (PK), nombre_usuario (50, único), password_hash (255), rol (20, "admin" o "usuario", por defecto "usuario") | N:M con digimones a través de favoritos |
 | favoritos | usuario_id (PK, FK), digimon_id (PK, FK) | Tabla de asociación (Table + relationship secondary) |
 
 Reglas de borrado:
-- Al borrar un Digimon se borran sus favoritos (ondelete="CASCADE").
+- Al borrar un Digimon o un usuario se borran sus favoritos (ondelete="CASCADE").
 - No se puede borrar una etapa, atributo o tipo en uso (RESTRICT).
 
 ## 6. Decisiones tomadas
+- 30/11/26 El entorno virtual se llama `env` - el nombre `.env` está reservado para las credenciales
+- 30/11/26 La aplicación arranca con `ft.run(main)` - `ft.app(target=main)` es sintaxis antigua
 - 03/12/26 Modelo de datos: alternativa A (rol como columna, favoritos como tabla de asociación) - cumple los requisitos con menos tablas y menos código; la N:M con secondary es la más sencilla para empezar con el ORM
+- 10/12/26 Estructura por capas (views → services → repositories → models) - la interfaz no usa SQLAlchemy y el cambio a MariaDB solo afecta al .env
+- 10/12/26 DATABASE_URL se lee del .env en config.py - pasar a MariaDB solo requiere cambiar esa línea y añadir el driver
+- 10/12/26 SQLAlchemy actualizado de 2.0.0 a 2.0.59 - la 2.0.0 no funciona con Python 3.13
+- 10/12/26 En SQLite se activa PRAGMA foreign_keys=ON en database.py - si no, SQLite no aplica CASCADE ni RESTRICT
+- 10/12/26 Cada pantalla es una clase sencilla con un método construir() que devuelve sus controles - no hereda de controles de Flet, es más fácil de entender
+- 10/12/26 La barra lateral (NavigationRail) está de momento en main.py - pasará a components/barra_navegacion.py cuando haya login y roles
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
 - La interfaz (views) NO importa SQLAlchemy: solo usa repositorios
 - Una clase por pantalla; componentes reutilizables en app/components
 - Credenciales siempre en .env (nunca en el código ni en el chat)
+- Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: [..]
-- Funciona: [..]
-- Errores abiertos: [..]
+- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz con barra lateral y las vistas de Digimon, Favoritos y Usuarios (fase 3)
+- Funciona: `python -m scripts.probar_orm` crea las tablas en digimon.db e inserta datos de prueba; `python main.py` abre la ventana y permite navegar entre las tres secciones, que de momento solo muestran su título
+- Errores abiertos: ninguno
 
 ## 9. Siguiente tarea
-- [objetivo concreto de la próxima iteración]
+- [objetivo del cuaderno de la fase 4]
 
 ## 10. Código de referencia
 (Pega solo los archivos necesarios para la tarea, completos)
