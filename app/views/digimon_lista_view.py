@@ -1,7 +1,8 @@
-"""Pantalla de la sección Digimon: listado en una tabla, con alta y edición."""
+"""Pantalla de la sección Digimon: listado en una tabla, con alta, edición y borrado."""
 
 import flet as ft
 
+from app.components.dialogo_confirmacion import DialogoConfirmacion
 from app.repositories import digimon_repository
 from app.schemas import DigimonDTO
 from app.views.digimon_form_view import DigimonFormView
@@ -59,6 +60,33 @@ class DigimonListaView:
         digimon: DigimonDTO = e.control.data  # se guardó al crear el botón
         DigimonFormView(al_guardar=self._refrescar, digimon=digimon).abrir(e.control.page)
 
+    def _pedir_borrado(self, e: ft.Event[ft.IconButton]) -> None:
+        """Pide confirmación antes de borrar el Digimon de la fila pulsada."""
+        page = e.control.page  # se guarda ahora: el botón desaparecerá al refrescar
+        digimon: DigimonDTO = e.control.data
+        DialogoConfirmacion(
+            titulo="Borrar Digimon",
+            mensaje=(
+                f"¿Seguro que quieres borrar «{digimon.nombre}»? "
+                "Esta acción no se puede deshacer."
+            ),
+            texto_confirmar="Borrar",
+            al_confirmar=lambda: self._borrar(page, digimon),
+        ).abrir(page)
+
+    def _borrar(self, page: ft.Page, digimon: DigimonDTO) -> None:
+        """Borra el Digimon (ya confirmado), refresca la tabla y muestra un aviso."""
+        try:
+            if digimon_repository.borrar(digimon.id):
+                mensaje = f"«{digimon.nombre}» borrado"
+            else:
+                mensaje = f"«{digimon.nombre}» ya no existía"
+        except ValueError as error:
+            mensaje = str(error)
+
+        self._refrescar()
+        page.show_dialog(ft.SnackBar(ft.Text(mensaje)))
+
     # ----------------------------------------------------------------------
     # Funciones internas
     # ----------------------------------------------------------------------
@@ -98,7 +126,15 @@ class DigimonListaView:
             data=digimon,  # así _editar sabe qué Digimon editar
             on_click=self._editar,
         )
+        boton_borrar = ft.IconButton(
+            icon=ft.Icons.DELETE,
+            icon_color=ft.Colors.ERROR,
+            tooltip=f"Borrar {digimon.nombre}",
+            data=digimon,
+            on_click=self._pedir_borrado,
+        )
+        acciones = ft.Row(controls=[boton_editar, boton_borrar], spacing=0, tight=True)
         return ft.DataRow(
             cells=[ft.DataCell(ft.Text(valor)) for valor in valores]
-            + [ft.DataCell(boton_editar)]
+            + [ft.DataCell(acciones)]
         )

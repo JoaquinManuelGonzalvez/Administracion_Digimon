@@ -27,6 +27,7 @@
 Administracion_Digimon/
 ├── main.py                      # arranca Flet y muestra la primera pantalla (login)
 ├── config.py                    # lee .env y expone DATABASE_URL y demás ajustes
+├── digimon.db                   # base de datos SQLite (se genera sola, NO se sube a Git)
 ├── .env                         # DATABASE_URL real y credenciales (NO se sube)
 ├── .env.example                 # mismas variables sin valores reales (sí se sube)
 ├── .gitignore
@@ -109,6 +110,10 @@ Reglas de borrado:
 - 18/12/26 Un solo formulario (DigimonFormView) para crear y editar; se edita con un lápiz en la columna Acciones - es lo más claro y ahí irá también borrar
 - 18/12/26 La etapa pasa a ser obligatoria y los catálogos tienen valores fijos - decisión del equipo
 - 18/12/26 Errores en el formulario: propiedad error en TextField y error_text en Dropdown - el Dropdown de Flet 1.0 usa error_text
+- 18/12/26 El repositorio lanza NombreRepetidoError (un tipo de ValueError) si el nombre ya existe - el formulario lo muestra debajo del nombre y el resto de errores aparte
+- 18/12/26 Diálogos y avisos se abren con page.show_dialog() y se cierran con page.pop_dialog() (también el SnackBar) - page.open es sintaxis antigua
+- 18/12/26 El borrado pide confirmación con DialogoConfirmacion (app/components), un AlertDialog modal reutilizable, y al terminar muestra un SnackBar - evita borrar por error y sirve para otras pantallas
+- 18/12/26 Las tablas se crean con scripts/crear_tablas.py y los catálogos con scripts/seed.py - si cambia el modelo, se borra digimon.db y se vuelven a ejecutar
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
@@ -118,12 +123,12 @@ Reglas de borrado:
 - Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); digimon_repository.py y catalogo_repository.py, listado de Digimon en DataTable y formulario para crear y editar (fase 4)
-- Funciona: python -m pytest -v (12 pruebas); python main.py muestra la tabla de Digimon, crea y edita con validación
+- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); CRUD completo de Digimon (fase 4): digimon_repository.py y catalogo_repository.py con pruebas, listado en DataTable, formulario para crear y editar con validación, y borrado con confirmación y aviso
+- Funciona: python -m pytest -v (12 pruebas en verde); python main.py muestra la tabla de Digimon y permite crear, editar y borrar
 - Errores abiertos: ninguno
 
 ## 9. Siguiente tarea
-- [objetivo del cuaderno de la fase 4]
+- [objetivo del cuaderno de la fase 5]
 
 ## 10. Código de referencia
 (Pega solo los archivos necesarios para la tarea, completos)
