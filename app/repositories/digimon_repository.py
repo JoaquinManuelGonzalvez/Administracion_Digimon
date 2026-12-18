@@ -1,0 +1,208 @@
+"""Acceso a datos de los Digimon: CRUD y búsqueda por nombre.
+
+Es la única parte de la aplicación que consulta la tabla digimones. Devuelve
+objetos DigimonDTO (app/schemas.py), nunca modelos de SQLAlchemy, para que las
+vistas no dependan del ORM.
+
+Cada función abre su propia sesión con SessionLocal() y la cierra al salir del
+bloque with. Si algo falla antes del commit(), la sesión se cierra sin guardar
+nada (equivale a un ROLLBACK).
+"""
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
+
+from app.database import SessionLocal
+from app.models import Digimon
+from app.schemas import DigimonDTO
+
+LONGITUD_MAXIMA_NOMBRE = 50
+
+# Carga la etapa, el atributo y el tipo en la misma consulta (con JOIN), en
+# lugar de lanzar un SELECT extra por cada Digimon al leer sus nombres.
+_CARGAR_CATALOGOS = (
+    joinedload(Digimon.etapa),
+    joinedload(Digimon.atributo),
+    joinedload(Digimon.tipo),
+)
+
+
+# --------------------------------------------------------------------------
+# Lectura
+# --------------------------------------------------------------------------
+
+def listar_todos() -> list[DigimonDTO]:
+    """Devuelve todos los Digimon ordenados por nombre."""
+    with SessionLocal() as session:
+        consulta = select(Digimon).options(*_CARGAR_CATALOGOS).order_by(Digimon.nombre)
+        return [_a_dto(digimon) for digimon in session.scalars(consulta)]
+
+
+def obtener_por_id(digimon_id: int) -> DigimonDTO | None:
+    """Devuelve el Digimon con ese id, o None si no existe."""
+    with SessionLocal() as session:
+        digimon = session.get(Digimon, digimon_id, options=_CARGAR_CATALOGOS)
+        return _a_dto(digimon) if digimon else None
+
+
+def buscar_por_nombre(texto: str) -> list[DigimonDTO]:
+    """Devuelve los Digimon cuyo nombre contiene el texto, sin distinguir mayúsculas.
+
+    Por ejemplo, "GU" encuentra a "Agumon". Los resultados van ordenados por nombre.
+    """
+    with SessionLocal() as session:
+        consulta = (
+            select(Digimon)
+            .options(*_CARGAR_CATALOGOS)
+            .where(Digimon.nombre.ilike(f"%{texto.strip()}%"))
+            .order_by(Digimon.nombre)
+        )
+        return [_a_dto(digimon) for digimon in session.scalars(consulta)]
+
+
+# --------------------------------------------------------------------------
+# Escritura
+# --------------------------------------------------------------------------
+
+def crear(
+    nombre: str,
+    *,
+    atributo_id: int,
+    tipo_id: int,
+    etapa_id: int | None = None,
+    descripcion: str | None = None,
+) -> DigimonDTO:
+    """Crea un Digimon y lo devuelve.
+
+    Los parámetros después de nombre se pasan siempre por su nombre
+    (atributo_id=..., tipo_id=...), para no confundir el orden de los id.
+
+    Raises:
+        ValueError: si el nombre está vacío, es demasiado largo o ya existe
+            (sin distinguir mayúsculas), o si la etapa, el atributo o el tipo
+            no existen.
+    """
+    nombre = _validar_nombre(nombre)
+    with SessionLocal() as session:
+        if _nombre_en_uso(session, nombre):
+            raise ValueError(f"Ya existe un Digimon llamado «{nombre}».")
+
+        digimon = Digimon(
+            nombre=nombre,
+            descripcion=descripcion,
+            etapa_id=etapa_id,
+            atributo_id=atributo_id,
+            tipo_id=tipo_id,
+        )
+        session.add(digimon)
+        _confirmar(session)
+        return _a_dto(digimon)
+
+
+def actualizar(
+    digimon_id: int,
+    nombre: str,
+    *,
+    atributo_id: int,
+    tipo_id: int,
+    etapa_id: int | None = None,
+    descripcion: str | None = None,
+) -> DigimonDTO | None:
+    """Sustituye todos los datos de un Digimon y lo devuelve actualizado.
+
+    Devuelve None si no existe ningún Digimon con ese id.
+
+    Raises:
+        ValueError: en los mismos casos que crear(). Puede conservar su propio
+            nombre, pero no usar el de otro Digimon.
+    """
+    nombre = _validar_nombre(nombre)
+    with SessionLocal() as session:
+        digimon = session.get(Digimon, digimon_id)
+        if digimon is None:
+            return None
+        if _nombre_en_uso(session, nombre, excluir_id=digimon_id):
+            raise ValueError(f"Ya existe otro Digimon llamado «{nombre}».")
+
+        digimon.nombre = nombre
+        digimon.descripcion = descripcion
+        digimon.etapa_id = etapa_id
+        digimon.atributo_id = atributo_id
+        digimon.tipo_id = tipo_id
+        _confirmar(session)
+        return _a_dto(digimon)
+
+
+def borrar(digimon_id: int) -> bool:
+    """Borra un Digimon (y sus filas en favoritos).
+
+    Devuelve True si lo ha borrado y False si no existía.
+    """
+    with SessionLocal() as session:
+        digimon = session.get(Digimon, digimon_id)
+        if digimon is None:
+            return False
+        session.delete(digimon)
+        _confirmar(session)
+        return True
+
+
+# --------------------------------------------------------------------------
+# Funciones internas (el guion bajo indica que no se usan fuera de este archivo)
+# --------------------------------------------------------------------------
+
+def _validar_nombre(nombre: str) -> str:
+    """Quita los espacios de los extremos y comprueba que el nombre es válido."""
+    nombre = (nombre or "").strip()
+    if not nombre:
+        raise ValueError("El nombre del Digimon es obligatorio.")
+    if len(nombre) > LONGITUD_MAXIMA_NOMBRE:
+        raise ValueError(
+            f"El nombre no puede tener más de {LONGITUD_MAXIMA_NOMBRE} caracteres."
+        )
+    return nombre
+
+
+def _nombre_en_uso(session: Session, nombre: str, excluir_id: int | None = None) -> bool:
+    """Comprueba si algún Digimon usa ya ese nombre, sin distinguir mayúsculas.
+
+    Se compara en minúsculas para que SQLite y MariaDB se comporten igual:
+    el UNIQUE de SQLite distingue mayúsculas y el de MariaDB normalmente no.
+    """
+    consulta = select(Digimon.id).where(func.lower(Digimon.nombre) == nombre.lower())
+    if excluir_id is not None:
+        consulta = consulta.where(Digimon.id != excluir_id)
+    return session.scalar(consulta) is not None
+
+
+def _confirmar(session: Session) -> None:
+    """Hace commit(); si la base de datos rechaza el cambio, hace rollback().
+
+    Raises:
+        ValueError: si se incumple una restricción (por ejemplo, una etapa,
+            atributo o tipo que no existe).
+    """
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise ValueError(
+            "No se pudo guardar el Digimon: comprueba que la etapa, "
+            "el atributo y el tipo existen."
+        ) from error
+
+
+def _a_dto(digimon: Digimon) -> DigimonDTO:
+    """Convierte un modelo de SQLAlchemy en un DigimonDTO (debe llamarse con la sesión abierta)."""
+    return DigimonDTO(
+        id=digimon.id,
+        nombre=digimon.nombre,
+        descripcion=digimon.descripcion,
+        etapa_id=digimon.etapa_id,
+        etapa=digimon.etapa.nombre if digimon.etapa else None,
+        atributo_id=digimon.atributo_id,
+        atributo=digimon.atributo.nombre,
+        tipo_id=digimon.tipo_id,
+        tipo=digimon.tipo.nombre,
+    )
