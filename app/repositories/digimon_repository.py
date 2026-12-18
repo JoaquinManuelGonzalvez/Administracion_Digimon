@@ -19,6 +19,14 @@ from app.schemas import DigimonDTO
 
 LONGITUD_MAXIMA_NOMBRE = 50
 
+
+class NombreRepetidoError(ValueError):
+    """Ya existe otro Digimon con ese nombre.
+
+    Es un ValueError más concreto: así la interfaz puede mostrar este error
+    debajo del campo nombre y el resto de errores en otro sitio.
+    """
+
 # Carga la etapa, el atributo y el tipo en la misma consulta (con JOIN), en
 # lugar de lanzar un SELECT extra por cada Digimon al leer sus nombres.
 _CARGAR_CATALOGOS = (
@@ -68,25 +76,26 @@ def buscar_por_nombre(texto: str) -> list[DigimonDTO]:
 def crear(
     nombre: str,
     *,
+    etapa_id: int,
     atributo_id: int,
     tipo_id: int,
-    etapa_id: int | None = None,
     descripcion: str | None = None,
 ) -> DigimonDTO:
     """Crea un Digimon y lo devuelve.
 
     Los parámetros después de nombre se pasan siempre por su nombre
-    (atributo_id=..., tipo_id=...), para no confundir el orden de los id.
+    (etapa_id=..., atributo_id=..., tipo_id=...), para no confundir el orden de los id.
 
     Raises:
-        ValueError: si el nombre está vacío, es demasiado largo o ya existe
-            (sin distinguir mayúsculas), o si la etapa, el atributo o el tipo
-            no existen.
+        NombreRepetidoError: si ya existe un Digimon con ese nombre (sin
+            distinguir mayúsculas). Es un tipo de ValueError.
+        ValueError: si el nombre está vacío o es demasiado largo, o si la
+            etapa, el atributo o el tipo no existen.
     """
     nombre = _validar_nombre(nombre)
     with SessionLocal() as session:
         if _nombre_en_uso(session, nombre):
-            raise ValueError(f"Ya existe un Digimon llamado «{nombre}».")
+            raise NombreRepetidoError(f"Ya existe un Digimon llamado «{nombre}».")
 
         digimon = Digimon(
             nombre=nombre,
@@ -104,9 +113,9 @@ def actualizar(
     digimon_id: int,
     nombre: str,
     *,
+    etapa_id: int,
     atributo_id: int,
     tipo_id: int,
-    etapa_id: int | None = None,
     descripcion: str | None = None,
 ) -> DigimonDTO | None:
     """Sustituye todos los datos de un Digimon y lo devuelve actualizado.
@@ -123,7 +132,7 @@ def actualizar(
         if digimon is None:
             return None
         if _nombre_en_uso(session, nombre, excluir_id=digimon_id):
-            raise ValueError(f"Ya existe otro Digimon llamado «{nombre}».")
+            raise NombreRepetidoError(f"Ya existe otro Digimon llamado «{nombre}».")
 
         digimon.nombre = nombre
         digimon.descripcion = descripcion
@@ -200,7 +209,7 @@ def _a_dto(digimon: Digimon) -> DigimonDTO:
         nombre=digimon.nombre,
         descripcion=digimon.descripcion,
         etapa_id=digimon.etapa_id,
-        etapa=digimon.etapa.nombre if digimon.etapa else None,
+        etapa=digimon.etapa.nombre,
         atributo_id=digimon.atributo_id,
         atributo=digimon.atributo.nombre,
         tipo_id=digimon.tipo_id,

@@ -4,16 +4,17 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: Fase 3 - Esqueleto de la interfaz
-- Última actualización: 10/12/2026
+- Fase actual: Fase 4 - CRUD de Digimon
+- Última actualización: 18/12/2026
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
 - Python: 3.13.14
 - Flet: 1.0 (compatible con 1.0). Versión instalada (pip show flet): 1.0.0
 - SQLAlchemy: 2.0.59 (DeclarativeBase, Mapped, mapped_column, select())
 - python-dotenv: para leer el .env desde config.py
+- pytest: pruebas en tests/ (python -m pytest -v)
 - Base de datos actual: SQLite (archivo digimon.db)  |  Futuro: MariaDB/MySQL
-- Sistema operativo / editor: Windows / VS Code
+- Sistema operativo / editor: Windows / VS Code (terminal PowerShell)
 - Entorno virtual: carpeta `env` en la raíz del proyecto
 
 ## 3. PROHIBIDO (sintaxis antigua)
@@ -80,9 +81,14 @@ Administracion_Digimon/
 | etapas | id (PK), nombre (50, único) | 1:N con digimones |
 | atributos | id (PK), nombre (50, único) | 1:N con digimones |
 | tipos | id (PK), nombre (50, único) | 1:N con digimones |
-| digimones | id (PK), nombre (50, único, obligatorio), descripcion (texto), etapa_id (FK, opcional), atributo_id (FK, obligatorio), tipo_id (FK, obligatorio) | N:1 con etapas, atributos y tipos; N:M con usuarios a través de favoritos |
+| digimones | id (PK), nombre (50, único, obligatorio), descripcion (texto), etapa_id (FK, obligatorio), atributo_id (FK, obligatorio), tipo_id (FK, obligatorio) | N:1 con etapas, atributos y tipos; N:M con usuarios a través de favoritos |
 | usuarios | id (PK), nombre_usuario (50, único), password_hash (255), rol (20, "admin" o "usuario", por defecto "usuario") | N:M con digimones a través de favoritos |
 | favoritos | usuario_id (PK, FK), digimon_id (PK, FK) | Tabla de asociación (Table + relationship secondary) |
+
+Valores de los catálogos (scripts/seed.py):
+- Etapas: Bebé, Novato, Campeón, Ultimate, Mega
+- Atributos: Vacuna, Datos, Virus
+- Tipos: Dragón, Bestia, Máquina, Pez, Planta/Insecto, Sagrado, Oscuro
 
 Reglas de borrado:
 - Al borrar un Digimon o un usuario se borran sus favoritos (ondelete="CASCADE").
@@ -98,6 +104,11 @@ Reglas de borrado:
 - 10/12/26 En SQLite se activa PRAGMA foreign_keys=ON en database.py - si no, SQLite no aplica CASCADE ni RESTRICT
 - 10/12/26 Cada pantalla es una clase sencilla con un método construir() que devuelve sus controles - no hereda de controles de Flet, es más fácil de entender
 - 10/12/26 La barra lateral (NavigationRail) está de momento en main.py - pasará a components/barra_navegacion.py cuando haya login y roles
+- 18/12/26 Los repositorios devuelven dataclasses de schemas.py (DigimonDTO, CatalogoDTO) - las vistas no dependen del ORM
+- 18/12/26 Los nombres de Digimon se comparan sin distinguir mayúsculas - SQLite y MariaDB se comportan igual
+- 18/12/26 Un solo formulario (DigimonFormView) para crear y editar; se edita con un lápiz en la columna Acciones - es lo más claro y ahí irá también borrar
+- 18/12/26 La etapa pasa a ser obligatoria y los catálogos tienen valores fijos - decisión del equipo
+- 18/12/26 Errores en el formulario: propiedad error en TextField y error_text en Dropdown - el Dropdown de Flet 1.0 usa error_text
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
@@ -107,8 +118,8 @@ Reglas de borrado:
 - Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz con barra lateral y las vistas de Digimon, Favoritos y Usuarios (fase 3)
-- Funciona: `python -m scripts.probar_orm` crea las tablas en digimon.db e inserta datos de prueba; `python main.py` abre la ventana y permite navegar entre las tres secciones, que de momento solo muestran su título
+- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); digimon_repository.py y catalogo_repository.py, listado de Digimon en DataTable y formulario para crear y editar (fase 4)
+- Funciona: python -m pytest -v (12 pruebas); python main.py muestra la tabla de Digimon, crea y edita con validación
 - Errores abiertos: ninguno
 
 ## 9. Siguiente tarea

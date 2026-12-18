@@ -8,6 +8,14 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class CatalogoDTO:
+    """Una etapa, un atributo o un tipo: lo justo para rellenar un desplegable."""
+
+    id: int
+    nombre: str
+
+
+@dataclass(frozen=True)
 class DigimonDTO:
     """Datos de un Digimon listos para mostrar en pantalla.
 
@@ -19,8 +27,8 @@ class DigimonDTO:
     id: int
     nombre: str
     descripcion: str | None
-    etapa_id: int | None
-    etapa: str | None
+    etapa_id: int
+    etapa: str
     atributo_id: int
     atributo: str
     tipo_id: int

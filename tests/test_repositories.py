@@ -94,30 +94,40 @@ def test_crear_y_obtener_por_id(catalogos):
     assert obtenido.tipo == "Reptil"
 
 
-def test_crear_sin_etapa(catalogos):
-    tsunomon = repo.crear(
-        "Tsunomon", atributo_id=catalogos["datos"], tipo_id=catalogos["bestia"]
-    )
-
-    assert tsunomon.etapa_id is None
-    assert tsunomon.etapa is None
+def test_crear_con_etapa_inexistente_lanza_error(catalogos):
+    with pytest.raises(ValueError, match="comprueba"):
+        repo.crear(
+            "Tsunomon", etapa_id=999, atributo_id=catalogos["datos"], tipo_id=catalogos["bestia"]
+        )
 
 
 def test_crear_nombre_repetido_lanza_error(catalogos):
     crear_agumon(catalogos)
 
     with pytest.raises(ValueError, match="Ya existe"):
-        repo.crear("AGUMON", atributo_id=catalogos["vacuna"], tipo_id=catalogos["reptil"])
+        repo.crear(
+            "AGUMON",
+            etapa_id=catalogos["novato"],
+            atributo_id=catalogos["vacuna"],
+            tipo_id=catalogos["reptil"],
+        )
 
 
 def test_crear_nombre_vacio_lanza_error(catalogos):
     with pytest.raises(ValueError, match="obligatorio"):
-        repo.crear("   ", atributo_id=catalogos["vacuna"], tipo_id=catalogos["reptil"])
+        repo.crear(
+            "   ",
+            etapa_id=catalogos["novato"],
+            atributo_id=catalogos["vacuna"],
+            tipo_id=catalogos["reptil"],
+        )
 
 
 def test_crear_con_atributo_inexistente_lanza_error(catalogos):
     with pytest.raises(ValueError, match="comprueba"):
-        repo.crear("Gabumon", atributo_id=999, tipo_id=catalogos["bestia"])
+        repo.crear(
+            "Gabumon", etapa_id=catalogos["novato"], atributo_id=999, tipo_id=catalogos["bestia"]
+        )
 
 
 # --------------------------------------------------------------------------
@@ -169,6 +179,7 @@ def test_actualizar_manteniendo_su_nombre(catalogos):
     actualizado = repo.actualizar(
         agumon.id,
         "Agumon",
+        etapa_id=catalogos["novato"],
         atributo_id=catalogos["vacuna"],
         tipo_id=catalogos["reptil"],
         descripcion="Descripción nueva.",
@@ -183,7 +194,11 @@ def test_actualizar_con_nombre_de_otro_lanza_error(catalogos):
 
     with pytest.raises(ValueError, match="Ya existe"):
         repo.actualizar(
-            agumon.id, "gabumon", atributo_id=catalogos["vacuna"], tipo_id=catalogos["reptil"]
+            agumon.id,
+            "gabumon",
+            etapa_id=catalogos["novato"],
+            atributo_id=catalogos["vacuna"],
+            tipo_id=catalogos["reptil"],
         )
 
 
@@ -203,7 +218,11 @@ def test_id_inexistente(catalogos):
     assert repo.borrar(999) is False
     assert (
         repo.actualizar(
-            999, "Nadie", atributo_id=catalogos["vacuna"], tipo_id=catalogos["reptil"]
+            999,
+            "Nadie",
+            etapa_id=catalogos["novato"],
+            atributo_id=catalogos["vacuna"],
+            tipo_id=catalogos["reptil"],
         )
         is None
     )

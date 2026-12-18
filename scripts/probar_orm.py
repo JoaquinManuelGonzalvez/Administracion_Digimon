@@ -26,13 +26,12 @@ from sqlalchemy import select
 from app.database import Base, SessionLocal, engine
 from app.models import Atributo, Digimon, Etapa, Tipo, Usuario
 
-# (nombre, etapa, atributo, tipo, descripción). Tsunomon no tiene etapa a
-# propósito, para ver qué pasa con un campo opcional en el JOIN.
+# (nombre, etapa, atributo, tipo, descripción). Usan los valores de scripts/seed.py.
 DIGIMON_PRUEBA = [
-    ("Agumon", "Novato", "Vacuna", "Reptil", "Digimon reptil de prueba."),
+    ("Agumon", "Novato", "Vacuna", "Dragón", "Digimon de prueba."),
     ("Gabumon", "Novato", "Datos", "Bestia", "Digimon bestia de prueba."),
-    ("Greymon", "Campeón", "Vacuna", "Dinosaurio", "Digimon dinosaurio de prueba."),
-    ("Tsunomon", None, "Datos", "Bestia", "Digimon sin etapa asignada."),
+    ("Greymon", "Campeón", "Vacuna", "Dragón", "Digimon dragón de prueba."),
+    ("Tsunomon", "Bebé", "Datos", "Bestia", "Digimon bebé de prueba."),
 ]
 
 
@@ -74,7 +73,7 @@ def insertar_datos_prueba() -> None:
                 Digimon(
                     nombre=nombre,
                     descripcion=descripcion,
-                    etapa=obtener_o_crear(session, Etapa, etapa) if etapa else None,
+                    etapa=obtener_o_crear(session, Etapa, etapa),
                     atributo=obtener_o_crear(session, Atributo, atributo),
                     tipo=obtener_o_crear(session, Tipo, tipo),
                 )
@@ -176,7 +175,7 @@ def borrar_digimon(nombre: str) -> None:
                 descripcion="Digimon temporal para probar el borrado.",
                 etapa=obtener_o_crear(session, Etapa, "Campeón"),
                 atributo=obtener_o_crear(session, Atributo, "Virus"),
-                tipo=obtener_o_crear(session, Tipo, "Molusco"),
+                tipo=obtener_o_crear(session, Tipo, "Oscuro"),
             )
             usuario = session.scalar(select(Usuario).where(Usuario.nombre_usuario == "prueba"))
             usuario.favoritos.append(temporal)

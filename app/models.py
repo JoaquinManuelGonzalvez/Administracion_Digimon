@@ -4,8 +4,6 @@ Tablas: etapas, atributos, tipos, digimones, usuarios y favoritos.
 Ver la sección 5 de CONTEXTO.md y modelo_de_datos.md.
 """
 
-from typing import Optional
-
 from sqlalchemy import CheckConstraint, Column, ForeignKey, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -82,7 +80,7 @@ class Tipo(Base):
 
 
 class Digimon(Base):
-    """Un Digimon con su etapa (opcional), atributo y tipo (obligatorios)."""
+    """Un Digimon con su etapa, atributo y tipo (los tres obligatorios)."""
 
     __tablename__ = "digimones"
 
@@ -91,7 +89,7 @@ class Digimon(Base):
     descripcion: Mapped[str | None] = mapped_column(Text)
 
     # Claves foráneas: son las columnas reales de la tabla.
-    etapa_id: Mapped[int | None] = mapped_column(
+    etapa_id: Mapped[int] = mapped_column(
         ForeignKey("etapas.id", ondelete="RESTRICT")
     )
     atributo_id: Mapped[int] = mapped_column(
@@ -102,7 +100,7 @@ class Digimon(Base):
     )
 
     # Relaciones: no crean columnas, permiten navegar (digimon.etapa.nombre).
-    etapa: Mapped[Optional["Etapa"]] = relationship(back_populates="digimones")
+    etapa: Mapped["Etapa"] = relationship(back_populates="digimones")
     atributo: Mapped["Atributo"] = relationship(back_populates="digimones")
     tipo: Mapped["Tipo"] = relationship(back_populates="digimones")
 
