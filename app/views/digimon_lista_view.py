@@ -5,6 +5,7 @@ import flet as ft
 from app.components.dialogo_confirmacion import DialogoConfirmacion
 from app.repositories import digimon_repository
 from app.schemas import DigimonDTO
+from app.services import datos_iniciales
 from app.views.digimon_form_view import DigimonFormView
 
 COLUMNAS = ("Nombre", "Etapa", "Atributo", "Tipo", "Acciones")
@@ -31,10 +32,19 @@ class DigimonListaView:
                 ft.Row(
                     controls=[
                         ft.Text("Digimon", size=30, weight=ft.FontWeight.BOLD),
-                        ft.Button(
-                            content="Nuevo Digimon",
-                            icon=ft.Icons.ADD,
-                            on_click=self._nuevo,
+                        ft.Row(
+                            controls=[
+                                ft.OutlinedButton(
+                                    content="Cargar datos de ejemplo",
+                                    icon=ft.Icons.PLAYLIST_ADD,
+                                    on_click=self._cargar_ejemplo,
+                                ),
+                                ft.Button(
+                                    content="Nuevo Digimon",
+                                    icon=ft.Icons.ADD,
+                                    on_click=self._nuevo,
+                                ),
+                            ],
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -59,6 +69,17 @@ class DigimonListaView:
         """Abre el formulario relleno con el Digimon de la fila pulsada."""
         digimon: DigimonDTO = e.control.data  # se guardó al crear el botón
         DigimonFormView(al_guardar=self._refrescar, digimon=digimon).abrir(e.control.page)
+
+    def _cargar_ejemplo(self, e: ft.Event[ft.OutlinedButton]) -> None:
+        """Carga los catálogos y Digimon de ejemplo que falten y avisa de cuántos."""
+        page = e.control.page
+        try:
+            mensaje = datos_iniciales.cargar_datos_iniciales().resumen()
+        except ValueError as error:
+            mensaje = str(error)
+
+        self._refrescar()
+        page.show_dialog(ft.SnackBar(ft.Text(mensaje)))
 
     def _pedir_borrado(self, e: ft.Event[ft.IconButton]) -> None:
         """Pide confirmación antes de borrar el Digimon de la fila pulsada."""

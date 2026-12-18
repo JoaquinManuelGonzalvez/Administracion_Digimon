@@ -4,7 +4,7 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: Fase 4 - CRUD de Digimon
+- Fase actual: Fase 5 - Catálogos, relaciones y datos iniciales
 - Última actualización: 18/12/2026
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
@@ -51,6 +51,7 @@ Administracion_Digimon/
 │   ├── services/
 │   │   ├── __init__.py
 │   │   ├── auth_service.py      # registro, login, hash de contraseñas, mensaje genérico
+│   │   ├── datos_iniciales.py   # catálogos fijos y Digimon de ejemplo (idempotente)
 │   │   └── sesion.py            # usuario conectado y comprobación de permisos por rol
 │   ├── views/
 │   │   ├── __init__.py
@@ -68,11 +69,12 @@ Administracion_Digimon/
 │       └── barra_navegacion.py      # menú que muestra solo las opciones del rol
 ├── scripts/
 │   ├── crear_tablas.py          # crea las tablas en la base de datos configurada
-│   ├── seed.py                  # rellena etapas, atributos y tipos (requisito 9)
+│   ├── seed.py                  # carga los datos iniciales usando services/datos_iniciales.py
 │   ├── crear_admin.py           # crea el primer administrador (requisito 3)
 │   └── probar_orm.py            # prueba del ORM: crea tablas, inserta datos y prueba el CRUD
 └── tests/
     ├── test_repositories.py     # prueba los repositorios con una base de datos de prueba
+    ├── test_datos_iniciales.py  # prueba que la carga de datos iniciales es idempotente
     └── test_auth_service.py     # prueba el registro, el login y el hash
 ```
 
@@ -86,7 +88,7 @@ Administracion_Digimon/
 | usuarios | id (PK), nombre_usuario (50, único), password_hash (255), rol (20, "admin" o "usuario", por defecto "usuario") | N:M con digimones a través de favoritos |
 | favoritos | usuario_id (PK, FK), digimon_id (PK, FK) | Tabla de asociación (Table + relationship secondary) |
 
-Valores de los catálogos (scripts/seed.py):
+Valores de los catálogos (fijos, en app/services/datos_iniciales.py):
 - Etapas: Bebé, Novato, Campeón, Ultimate, Mega
 - Atributos: Vacuna, Datos, Virus
 - Tipos: Dragón, Bestia, Máquina, Pez, Planta/Insecto, Sagrado, Oscuro
@@ -113,7 +115,10 @@ Reglas de borrado:
 - 18/12/26 El repositorio lanza NombreRepetidoError (un tipo de ValueError) si el nombre ya existe - el formulario lo muestra debajo del nombre y el resto de errores aparte
 - 18/12/26 Diálogos y avisos se abren con page.show_dialog() y se cierran con page.pop_dialog() (también el SnackBar) - page.open es sintaxis antigua
 - 18/12/26 El borrado pide confirmación con DialogoConfirmacion (app/components), un AlertDialog modal reutilizable, y al terminar muestra un SnackBar - evita borrar por error y sirve para otras pantallas
-- 18/12/26 Las tablas se crean con scripts/crear_tablas.py y los catálogos con scripts/seed.py - si cambia el modelo, se borra digimon.db y se vuelven a ejecutar
+- 18/12/26 Las tablas se crean con scripts/crear_tablas.py y los datos iniciales con scripts/seed.py - si cambia el modelo, se borra digimon.db y se vuelven a ejecutar
+- 18/12/26 Catálogos fijos de solo lectura (listar_* en catalogo_repository.py), sin pantalla de gestión - sus valores no cambian una vez creados (opción A frente a gestionarlos desde la aplicación)
+- 18/12/26 Los desplegables guardan el id como clave y muestran el nombre; no usan eventos (el valor se lee al guardar) - en digimones solo se guarda el id (FK)
+- 18/12/26 Los datos iniciales (catálogos y 10 Digimon de ejemplo) se cargan con un servicio idempotente, app/services/datos_iniciales.py, que usan scripts/seed.py y el botón «Cargar datos de ejemplo» - un solo código, solo inserta lo que falta, en una única transacción
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
@@ -123,12 +128,12 @@ Reglas de borrado:
 - Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); CRUD completo de Digimon (fase 4): digimon_repository.py y catalogo_repository.py con pruebas, listado en DataTable, formulario para crear y editar con validación, y borrado con confirmación y aviso
-- Funciona: python -m pytest -v (12 pruebas en verde); python main.py muestra la tabla de Digimon y permite crear, editar y borrar
+- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); CRUD completo de Digimon (fase 4); catálogos fijos, desplegables con sus relaciones y datos iniciales idempotentes con botón «Cargar datos de ejemplo» (fase 5)
+- Funciona: python -m pytest -v (15 pruebas en verde); python -m scripts.seed carga los datos que falten; python main.py permite crear, editar, borrar y cargar datos de ejemplo
 - Errores abiertos: ninguno
 
 ## 9. Siguiente tarea
-- [objetivo del cuaderno de la fase 5]
+- [objetivo del cuaderno de la fase 6]
 
 ## 10. Código de referencia
 (Pega solo los archivos necesarios para la tarea, completos)
