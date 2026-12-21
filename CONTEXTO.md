@@ -4,8 +4,8 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: Fase 5 - Catálogos, relaciones y datos iniciales
-- Última actualización: 18/12/2026
+- Fase actual: Fase 6 - Búsqueda, filtros, orden y paginación
+- Última actualización: 21/12/2026
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
 - Python: 3.13.14
@@ -45,7 +45,7 @@ Administracion_Digimon/
 │   ├── repositories/
 │   │   ├── __init__.py
 │   │   ├── catalogo_repository.py   # leer etapas, atributos y tipos (para los desplegables)
-│   │   ├── digimon_repository.py    # CRUD, búsqueda, filtros, orden y paginación
+│   │   ├── digimon_repository.py    # CRUD, buscar() con filtros y buscar_pagina() con orden y paginación
 │   │   ├── usuario_repository.py    # buscar por nombre, crear, listar, cambiar rol
 │   │   └── favorito_repository.py   # marcar, desmarcar y listar favoritos
 │   ├── services/
@@ -63,8 +63,8 @@ Administracion_Digimon/
 │   │   └── usuarios_view.py         # lista de usuarios y cambio de rol (solo admin)
 │   └── components/
 │       ├── __init__.py
-│       ├── tabla_paginada.py        # tabla con columnas ordenables y paginación
-│       ├── barra_filtros.py         # búsqueda por nombre y desplegables de filtros
+│       ├── tabla_paginada.py        # ControlesPaginacion: Anterior, Siguiente y «Página X de Y»
+│       ├── barra_filtros.py         # BarraFiltros: texto, desplegables con «Todas», Buscar y Limpiar
 │       ├── dialogo_confirmacion.py  # «¿Seguro que quieres borrar…?»
 │       └── barra_navegacion.py      # menú que muestra solo las opciones del rol
 ├── scripts/
@@ -119,6 +119,14 @@ Reglas de borrado:
 - 18/12/26 Catálogos fijos de solo lectura (listar_* en catalogo_repository.py), sin pantalla de gestión - sus valores no cambian una vez creados (opción A frente a gestionarlos desde la aplicación)
 - 18/12/26 Los desplegables guardan el id como clave y muestran el nombre; no usan eventos (el valor se lee al guardar) - en digimones solo se guarda el id (FK)
 - 18/12/26 Los datos iniciales (catálogos y 10 Digimon de ejemplo) se cargan con un servicio idempotente, app/services/datos_iniciales.py, que usan scripts/seed.py y el botón «Cargar datos de ejemplo» - un solo código, solo inserta lo que falta, en una única transacción
+- 21/12/26 Búsqueda y filtros en digimon_repository.buscar(): texto (parte del nombre, sin distinguir mayúsculas), etapa, atributo y tipo; cada filtro es opcional y se añade con su .where() solo si tiene valor (se combinan con AND) - la vista y la barra no filtran en Python ni importan SQLAlchemy
+- 21/12/26 Orden por Nombre, Etapa (por id = orden de evolución), Atributo y Tipo (por su nombre, con JOIN propio); los empates se deshacen por nombre - el orden es siempre el mismo y la paginación no repite ni pierde Digimon
+- 21/12/26 Paginación en la consulta (LIMIT/OFFSET) con buscar_pagina(), 15 por página (TAMANO_PAGINA); devuelve PaginaDigimon (digimones, total, página, total de páginas) con dos consultas: count(*) y la página - el total no se puede saber con LIMIT
+- 21/12/26 Al buscar, filtrar u ordenar se vuelve a la página 1; si la página pedida no existe se devuelve la última - evita páginas vacías tras borrar
+- 21/12/26 Ordenación en la tabla con DataTable.sort_column_index y sort_ascending y DataColumn.on_sort (ft.DataColumnSortEvent: column_index y ascending) - es lo que usa Flet 1.0
+- 21/12/26 MariaDB: crear la base de datos con CHARACTER SET utf8mb4 y COLLATE utf8mb4_uca1400_ai_ci (sin distinguir mayúsculas ni tildes) - búsqueda, UNIQUE y orden siguen las mismas reglas en cualquier instalación
+- 21/12/26 Diferencias conocidas con SQLite (desarrollo): «dragon» no encuentra «Dragón», «Ángel» y «ángel» pueden coexistir, y el orden pone mayúsculas antes que minúsculas y las tildes al final - se acepta; en MariaDB el comportamiento es el bueno
+- 21/12/26 Las comprobaciones de nombre repetido se hacen en la base de datos (func.lower) - siguen la collation de cada base de datos y coinciden con su UNIQUE
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
@@ -128,12 +136,12 @@ Reglas de borrado:
 - Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); models.py, database.py, config.py y probar_orm.py (fase 2); esqueleto de la interfaz (fase 3); CRUD completo de Digimon (fase 4); catálogos fijos, desplegables con sus relaciones y datos iniciales idempotentes con botón «Cargar datos de ejemplo» (fase 5)
-- Funciona: python -m pytest -v (15 pruebas en verde); python -m scripts.seed carga los datos que falten; python main.py permite crear, editar, borrar y cargar datos de ejemplo
+- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); modelos, base de datos y configuración (fase 2); esqueleto de la interfaz (fase 3); CRUD de Digimon (fase 4); catálogos fijos y datos iniciales idempotentes (fase 5); búsqueda por nombre, filtros combinables, orden por columnas y paginación de 15 en 15, y análisis de las diferencias SQLite/MariaDB (fase 6)
+- Funciona: python -m pytest -v (31 pruebas en verde); python main.py muestra el listado con búsqueda, filtros, orden al pulsar las cabeceras y paginación, además de crear, editar, borrar y cargar datos de ejemplo
 - Errores abiertos: ninguno
 
 ## 9. Siguiente tarea
-- [objetivo del cuaderno de la fase 6]
+- [objetivo del cuaderno de la fase 7]
 
 ## 10. Código de referencia
 (Pega solo los archivos necesarios para la tarea, completos)
