@@ -4,9 +4,10 @@ from collections.abc import Callable
 
 import flet as ft
 
-from app.repositories import catalogo_repository, digimon_repository
+from app.repositories import catalogo_repository
 from app.repositories.digimon_repository import LONGITUD_MAXIMA_NOMBRE, NombreRepetidoError
 from app.schemas import CatalogoDTO, DigimonDTO
+from app.services import digimon_service, sesion
 
 ANCHO = 400
 
@@ -106,7 +107,7 @@ class DigimonFormView:
                 self._enviar_al_repositorio()
             except NombreRepetidoError as error:
                 self.nombre.error = str(error)
-            except ValueError as error:
+            except (ValueError, sesion.PermisoDenegadoError) as error:
                 self.error_general.value = str(error)
                 self.error_general.visible = True
             else:
@@ -153,7 +154,7 @@ class DigimonFormView:
         self.error_general.visible = False
 
     def _enviar_al_repositorio(self) -> None:
-        """Llama a crear() o a actualizar() según el modo del formulario."""
+        """Llama a crear() o a actualizar() de digimon_service (que comprueba el permiso)."""
         datos = {
             "etapa_id": int(self.etapa.value),
             "atributo_id": int(self.atributo.value),
@@ -161,8 +162,8 @@ class DigimonFormView:
             "descripcion": (self.descripcion.value or "").strip() or None,
         }
         if self.digimon is None:
-            digimon_repository.crear(self.nombre.value, **datos)
-        elif digimon_repository.actualizar(self.digimon.id, self.nombre.value, **datos) is None:
+            digimon_service.crear(self.nombre.value, **datos)
+        elif digimon_service.actualizar(self.digimon.id, self.nombre.value, **datos) is None:
             raise ValueError("Este Digimon ya no existe: puede que se haya borrado.")
 
     @staticmethod

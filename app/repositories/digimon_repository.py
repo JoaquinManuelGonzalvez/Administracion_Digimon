@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import SessionLocal
-from app.models import Atributo, Digimon, Tipo
+from app.models import Atributo, Digimon, Tipo, Usuario
 from app.schemas import DigimonDTO, PaginaDigimon
 
 LONGITUD_MAXIMA_NOMBRE = 50
@@ -51,15 +51,17 @@ def buscar(
     etapa_id: int | None = None,
     atributo_id: int | None = None,
     tipo_id: int | None = None,
+    favoritos_de: int | None = None,
 ) -> list[DigimonDTO]:
     """Devuelve TODOS los Digimon que cumplen los filtros, ordenados por nombre (sin paginar).
 
     Cada filtro es opcional: si vale None (o el texto está vacío), esa condición
     no se añade a la consulta. Los que sí se indican se combinan con AND.
     Sin ningún filtro devuelve todos los Digimon, igual que listar_todos().
+    favoritos_de: id de un usuario para quedarse solo con SUS favoritos.
     """
     consulta = select(Digimon).options(*_CARGAR_CATALOGOS)
-    consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id)
+    consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id, favoritos_de)
     consulta = consulta.order_by(Digimon.nombre)
 
     with SessionLocal() as session:
@@ -71,6 +73,7 @@ def buscar_pagina(
     etapa_id: int | None = None,
     atributo_id: int | None = None,
     tipo_id: int | None = None,
+    favoritos_de: int | None = None,
     *,
     orden: str = "nombre",
     ascendente: bool = True,
@@ -98,7 +101,9 @@ def buscar_pagina(
     with SessionLocal() as session:
         # 1. ¿Cuántos resultados hay en total con estos filtros? (sin LIMIT)
         consulta_total = select(func.count()).select_from(Digimon)
-        consulta_total = _filtrar(consulta_total, texto, etapa_id, atributo_id, tipo_id)
+        consulta_total = _filtrar(
+            consulta_total, texto, etapa_id, atributo_id, tipo_id, favoritos_de
+        )
         total = session.scalar(consulta_total)
 
         # 2. Página válida: entre 1 y la última (siempre hay al menos 1 página).
@@ -107,7 +112,7 @@ def buscar_pagina(
 
         # 3. Solo los Digimon de esa página, en el orden pedido.
         consulta = select(Digimon).options(*_CARGAR_CATALOGOS)
-        consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id)
+        consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id, favoritos_de)
         consulta = _ordenar(consulta, orden, ascendente)
         consulta = consulta.limit(tamano_pagina).offset((pagina - 1) * tamano_pagina)
 
@@ -230,7 +235,7 @@ def borrar(digimon_id: int) -> bool:
 # Funciones internas (el guion bajo indica que no se usan fuera de este archivo)
 # --------------------------------------------------------------------------
 
-def _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id):
+def _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id, favoritos_de=None):
     """Añade a la consulta un .where() por cada filtro con valor (se combinan con AND).
 
     Sirve tanto para la consulta que trae Digimon como para la que los cuenta.
@@ -244,6 +249,10 @@ def _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id):
         consulta = consulta.where(Digimon.atributo_id == atributo_id)
     if tipo_id is not None:
         consulta = consulta.where(Digimon.tipo_id == tipo_id)
+    if favoritos_de is not None:
+        # .any() genera un EXISTS sobre la tabla favoritos: «existe una fila que
+        # une este Digimon con este usuario». No duplica filas, al contrario que un JOIN.
+        consulta = consulta.where(Digimon.usuarios_favorito.any(Usuario.id == favoritos_de))
     return consulta
 
 

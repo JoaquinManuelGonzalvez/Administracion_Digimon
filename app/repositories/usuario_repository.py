@@ -64,6 +64,13 @@ def listar_todos() -> list[UsuarioDTO]:
         return [_a_dto(usuario) for usuario in session.scalars(consulta)]
 
 
+def contar_admins() -> int:
+    """Devuelve cuántos usuarios tienen rol de administrador."""
+    with SessionLocal() as session:
+        consulta = select(func.count()).select_from(Usuario).where(Usuario.rol == "admin")
+        return session.scalar(consulta)
+
+
 def obtener_credenciales(nombre_usuario: str) -> CredencialesUsuario | None:
     """Devuelve el usuario y su hash para el login, o None si no existe.
 

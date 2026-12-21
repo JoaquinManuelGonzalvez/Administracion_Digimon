@@ -7,7 +7,7 @@ from app.components.dialogo_confirmacion import DialogoConfirmacion
 from app.components.tabla_paginada import ControlesPaginacion
 from app.repositories import digimon_repository
 from app.schemas import DigimonDTO
-from app.services import datos_iniciales
+from app.services import digimon_service, favorito_service, sesion
 from app.views.digimon_form_view import DigimonFormView
 
 # (título de la columna, clave de orden para el repositorio o None si no se ordena)
@@ -16,6 +16,7 @@ COLUMNAS = (
     ("Etapa", "etapa"),
     ("Atributo", "atributo"),
     ("Tipo", "tipo"),
+    ("Favorito", None),
     ("Acciones", None),
 )
 
@@ -26,6 +27,10 @@ class DigimonListaView:
     Solo usa repositorios y servicios: no importa SQLAlchemy ni app/models.py.
     No filtra, ordena ni pagina nada en Python: lo hace la consulta del
     repositorio. La vista solo guarda qué página, columna y sentido hay elegidos.
+
+    Para LEER usa digimon_repository; para ESCRIBIR, digimon_service, que
+    vuelve a comprobar que el usuario es administrador. Los usuarios normales
+    no ven los botones de crear, cargar datos, editar ni borrar.
     """
 
     def construir(self) -> ft.Control:
@@ -34,6 +39,10 @@ class DigimonListaView:
         Lee los Digimon cada vez que se llama, así que al volver a la sección
         se ven los datos actuales de la base de datos.
         """
+        # Solo los administradores ven los botones de escritura y la columna Acciones.
+        self.es_admin = sesion.es_admin()
+        self.columnas = COLUMNAS if self.es_admin else COLUMNAS[:-1]
+
         # Estado elegido por el usuario (por defecto: nombre ascendente, página 1).
         self.orden = "nombre"
         self.ascendente = True
@@ -62,6 +71,7 @@ class DigimonListaView:
                                     on_click=self._nuevo,
                                 ),
                             ],
+                            visible=self.es_admin,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -92,8 +102,23 @@ class DigimonListaView:
         """Carga los catálogos y Digimon de ejemplo que falten y avisa de cuántos."""
         page = e.control.page
         try:
-            mensaje = datos_iniciales.cargar_datos_iniciales().resumen()
-        except ValueError as error:
+            mensaje = digimon_service.cargar_datos_ejemplo().resumen()
+        except (ValueError, sesion.PermisoDenegadoError) as error:
+            mensaje = str(error)
+
+        self._refrescar()
+        page.show_dialog(ft.SnackBar(ft.Text(mensaje)))
+
+    def _alternar_favorito(self, e: ft.Event[ft.IconButton]) -> None:
+        """Marca o desmarca el Digimon de la fila como favorito del usuario conectado."""
+        page = e.control.page  # se guarda antes de redibujar la tabla
+        digimon: DigimonDTO = e.control.data
+        try:
+            if favorito_service.alternar(digimon.id):
+                mensaje = f"«{digimon.nombre}» añadido a favoritos"
+            else:
+                mensaje = f"«{digimon.nombre}» quitado de favoritos"
+        except (ValueError, sesion.PermisoDenegadoError) as error:
             mensaje = str(error)
 
         self._refrescar()
@@ -116,11 +141,11 @@ class DigimonListaView:
     def _borrar(self, page: ft.Page, digimon: DigimonDTO) -> None:
         """Borra el Digimon (ya confirmado), refresca la tabla y muestra un aviso."""
         try:
-            if digimon_repository.borrar(digimon.id):
+            if digimon_service.borrar(digimon.id):
                 mensaje = f"«{digimon.nombre}» borrado"
             else:
                 mensaje = f"«{digimon.nombre}» ya no existía"
-        except ValueError as error:
+        except (ValueError, sesion.PermisoDenegadoError) as error:
             mensaje = str(error)
 
         self._refrescar()
@@ -142,7 +167,7 @@ class DigimonListaView:
 
     def _ordenar(self, e: ft.DataColumnSortEvent) -> None:
         """Clic en una cabecera: Flet indica la columna y el sentido (asc. al primer clic)."""
-        self.orden = COLUMNAS[e.column_index][1]
+        self.orden = self.columnas[e.column_index][1]
         self.ascendente = e.ascending
         self.pagina = 1
         self._refrescar()
@@ -176,6 +201,11 @@ class DigimonListaView:
 
         digimones = resultado.digimones
         hay_filtros = self.barra.hay_filtros()
+        # Los favoritos del usuario en UNA consulta, para pintar el corazón de cada fila.
+        try:
+            self.favoritos = favorito_service.ids_mis_favoritos()
+        except sesion.PermisoDenegadoError:
+            self.favoritos = set()
         if digimones:
             self.zona_tabla.content = self._crear_tabla(digimones)
         elif hay_filtros:
@@ -189,14 +219,14 @@ class DigimonListaView:
         sort_column_index y sort_ascending hacen que Flet dibuje la flecha en la
         cabecera de la columna por la que se está ordenando.
         """
-        claves = [clave for _, clave in COLUMNAS]
+        claves = [clave for _, clave in self.columnas]
         return ft.DataTable(
             columns=[
                 ft.DataColumn(
                     label=ft.Text(titulo),
                     on_sort=self._ordenar if clave else None,
                 )
-                for titulo, clave in COLUMNAS
+                for titulo, clave in self.columnas
             ],
             rows=[self._crear_fila(digimon) for digimon in digimones],
             sort_column_index=claves.index(self.orden),
@@ -204,7 +234,10 @@ class DigimonListaView:
         )
 
     def _crear_fila(self, digimon: DigimonDTO) -> ft.DataRow:
-        """Crea la fila de un Digimon; las celdas van en el mismo orden que COLUMNAS."""
+        """Crea la fila de un Digimon; las celdas van en el mismo orden que las columnas.
+
+        La celda de Acciones (editar y borrar) solo se añade para administradores.
+        """
         valores = [
             digimon.nombre,
             digimon.etapa,
@@ -225,7 +258,16 @@ class DigimonListaView:
             on_click=self._pedir_borrado,
         )
         acciones = ft.Row(controls=[boton_editar, boton_borrar], spacing=0, tight=True)
-        return ft.DataRow(
-            cells=[ft.DataCell(ft.Text(valor)) for valor in valores]
-            + [ft.DataCell(acciones)]
+        es_favorito = digimon.id in self.favoritos
+        boton_favorito = ft.IconButton(
+            icon=ft.Icons.FAVORITE if es_favorito else ft.Icons.FAVORITE_BORDER,
+            icon_color=ft.Colors.RED if es_favorito else None,
+            tooltip="Quitar de favoritos" if es_favorito else "Añadir a favoritos",
+            data=digimon,
+            on_click=self._alternar_favorito,
         )
+        celdas = [ft.DataCell(ft.Text(valor)) for valor in valores]
+        celdas.append(ft.DataCell(boton_favorito))
+        if self.es_admin:
+            celdas.append(ft.DataCell(acciones))
+        return ft.DataRow(cells=celdas)

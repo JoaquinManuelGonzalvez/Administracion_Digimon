@@ -1,4 +1,4 @@
-"""Pruebas de los repositorios: digimon_repository.py y usuario_repository.py.
+"""Pruebas de los repositorios: digimon_repository.py, usuario_repository.py y favorito_repository.py.
 
 Cada prueba usa una base de datos SQLite nueva y vacía en una carpeta temporal,
 así que nunca se toca digimon.db.
@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from app.database import Base
 from app.models import Atributo, Etapa, Tipo
 from app.repositories import digimon_repository as repo
+from app.repositories import favorito_repository as favoritos_repo
 from app.repositories import usuario_repository as usuarios_repo
 
 
@@ -41,6 +42,7 @@ def fabrica_sesiones(tmp_path, monkeypatch):
     # app/database.py. Al terminar, monkeypatch deja la original.
     monkeypatch.setattr(repo, "SessionLocal", fabrica)
     monkeypatch.setattr(usuarios_repo, "SessionLocal", fabrica)
+    monkeypatch.setattr(favoritos_repo, "SessionLocal", fabrica)
     yield fabrica
     engine.dispose()
 
@@ -448,3 +450,51 @@ def test_obtener_credenciales(fabrica_sesiones):
     assert credenciales.usuario.nombre_usuario == "Mimi"
     assert credenciales.password_hash == HASH_PRUEBA
     assert usuarios_repo.obtener_credenciales("nadie") is None
+
+
+# --------------------------------------------------------------------------
+# Favoritos
+# --------------------------------------------------------------------------
+
+def test_marcar_y_desmarcar_favorito(tres_digimon):
+    tai = usuarios_repo.crear("Tai", HASH_PRUEBA)
+    agumon = repo.buscar(texto="Agumon")[0]
+
+    assert favoritos_repo.marcar(tai.id, agumon.id) is True
+    assert favoritos_repo.marcar(tai.id, agumon.id) is False  # ya lo era: no se duplica
+    assert favoritos_repo.ids_favoritos(tai.id) == {agumon.id}
+
+    assert favoritos_repo.desmarcar(tai.id, agumon.id) is True
+    assert favoritos_repo.desmarcar(tai.id, agumon.id) is False
+    assert favoritos_repo.ids_favoritos(tai.id) == set()
+
+
+def test_buscar_solo_favoritos_y_con_filtros(tres_digimon):
+    c = tres_digimon
+    tai = usuarios_repo.crear("Tai", HASH_PRUEBA)
+    sora = usuarios_repo.crear("Sora", HASH_PRUEBA)
+    for nombre in ("Agumon", "Gabumon"):
+        favoritos_repo.marcar(tai.id, repo.buscar(texto=nombre)[0].id)
+
+    assert nombres(repo.buscar(favoritos_de=tai.id)) == ["Agumon", "Gabumon"]
+    assert repo.buscar(favoritos_de=sora.id) == []  # cada usuario tiene los suyos
+    combinados = repo.buscar(favoritos_de=tai.id, atributo_id=c["vacuna"])
+    assert nombres(combinados) == ["Agumon"]
+    assert repo.buscar_pagina(favoritos_de=tai.id).total == 2
+
+
+def test_borrar_digimon_quita_sus_favoritos(tres_digimon):
+    tai = usuarios_repo.crear("Tai", HASH_PRUEBA)
+    agumon = repo.buscar(texto="Agumon")[0]
+    favoritos_repo.marcar(tai.id, agumon.id)
+
+    repo.borrar(agumon.id)
+
+    assert favoritos_repo.ids_favoritos(tai.id) == set()
+
+
+def test_marcar_digimon_inexistente_lanza_error(tres_digimon):
+    tai = usuarios_repo.crear("Tai", HASH_PRUEBA)
+
+    with pytest.raises(ValueError, match="ya no existe"):
+        favoritos_repo.marcar(tai.id, 999)

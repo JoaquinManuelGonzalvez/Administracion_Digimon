@@ -4,7 +4,7 @@
 ## 1. Proyecto
 - Nombre: Panel de administración de Digimon
 - Objetivo: CRUD de digimones con búsqueda y login, con base de datos y ORM
-- Fase actual: Fase 6 - Búsqueda, filtros, orden y paginación
+- Fase actual: Fase 7 - Login, usuarios y permisos (con favoritos como ampliación nuestra en la 7.3)
 - Última actualización: 21/12/2026
 
 ## 2. Versiones (OBLIGATORIO RESPETAR)
@@ -13,6 +13,7 @@
 - SQLAlchemy: 2.0.59 (DeclarativeBase, Mapped, mapped_column, select())
 - python-dotenv: para leer el .env desde config.py
 - pytest: pruebas en tests/ (python -m pytest -v)
+- argon2-cffi: hash de contraseñas con Argon2id (pip show argon2-cffi): 25.1.0
 - Base de datos actual: SQLite (archivo digimon.db)  |  Futuro: MariaDB/MySQL
 - Sistema operativo / editor: Windows / VS Code (terminal PowerShell)
 - Entorno virtual: carpeta `env` en la raíz del proyecto
@@ -46,13 +47,16 @@ Administracion_Digimon/
 │   │   ├── __init__.py
 │   │   ├── catalogo_repository.py   # leer etapas, atributos y tipos (para los desplegables)
 │   │   ├── digimon_repository.py    # CRUD, buscar() con filtros y buscar_pagina() con orden y paginación
-│   │   ├── usuario_repository.py    # buscar por nombre, crear, listar, cambiar rol
-│   │   └── favorito_repository.py   # marcar, desmarcar y listar favoritos
+│   │   ├── usuario_repository.py    # crear, buscar, listar, cambiar rol, contar admins y credenciales para el login
+│   │   └── favorito_repository.py   # marcar, desmarcar e ids de los favoritos de un usuario
 │   ├── services/
 │   │   ├── __init__.py
-│   │   ├── auth_service.py      # registro, login, hash de contraseñas, mensaje genérico
+│   │   ├── auth_service.py      # hash Argon2id, login (mensaje genérico), registro y cierre de sesión
+│   │   ├── digimon_service.py   # crear, editar, borrar y cargar datos de ejemplo (solo admin)
+│   │   ├── usuario_service.py   # listar usuarios y cambiar rol (solo admin, reglas del último admin)
+│   │   ├── favorito_service.py  # favoritos del usuario conectado
 │   │   ├── datos_iniciales.py   # catálogos fijos y Digimon de ejemplo (idempotente)
-│   │   └── sesion.py            # usuario conectado y comprobación de permisos por rol
+│   │   └── sesion.py            # usuario conectado (UsuarioDTO), requerir_sesion() y requerir_admin()
 │   ├── views/
 │   │   ├── __init__.py
 │   │   ├── login_view.py
@@ -70,12 +74,12 @@ Administracion_Digimon/
 ├── scripts/
 │   ├── crear_tablas.py          # crea las tablas en la base de datos configurada
 │   ├── seed.py                  # carga los datos iniciales usando services/datos_iniciales.py
-│   ├── crear_admin.py           # crea el primer administrador (requisito 3)
+│   ├── crear_admin.py           # crea el primer administrador pidiendo la contraseña con getpass (requisito 3)
 │   └── probar_orm.py            # prueba del ORM: crea tablas, inserta datos y prueba el CRUD
 └── tests/
     ├── test_repositories.py     # prueba los repositorios con una base de datos de prueba
     ├── test_datos_iniciales.py  # prueba que la carga de datos iniciales es idempotente
-    └── test_auth_service.py     # prueba el registro, el login y el hash
+    └── test_auth_service.py     # prueba el hash, el login, el registro, los permisos y los favoritos
 ```
 
 ## 5. Modelo de datos (alternativa A)
@@ -127,6 +131,16 @@ Reglas de borrado:
 - 21/12/26 MariaDB: crear la base de datos con CHARACTER SET utf8mb4 y COLLATE utf8mb4_uca1400_ai_ci (sin distinguir mayúsculas ni tildes) - búsqueda, UNIQUE y orden siguen las mismas reglas en cualquier instalación
 - 21/12/26 Diferencias conocidas con SQLite (desarrollo): «dragon» no encuentra «Dragón», «Ángel» y «ángel» pueden coexistir, y el orden pone mayúsculas antes que minúsculas y las tildes al final - se acepta; en MariaDB el comportamiento es el bueno
 - 21/12/26 Las comprobaciones de nombre repetido se hacen en la base de datos (func.lower) - siguen la collation de cada base de datos y coinciden con su UNIQUE
+- 21/12/26 Contraseñas con argon2-cffi (Argon2id, PasswordHasher con parámetros por defecto), nunca un cifrado propio ni MD5/SHA-256; passlib descartada (no funciona en Python 3.13) - Argon2id es la primera recomendación de OWASP y la biblioteca añade la sal sola
+- 21/12/26 UsuarioDTO no lleva el hash; solo usuario_repository.obtener_credenciales() lo devuelve (CredencialesUsuario, definida en el repositorio) y solo la usa auth_service - el hash nunca llega a la interfaz
+- 21/12/26 El primer administrador se crea con scripts/crear_admin.py pidiendo la contraseña con getpass (dos veces, mínimo 8 caracteres); si el usuario existe, solo avisa - la contraseña no queda en el código ni en el .env
+- 21/12/26 El usuario conectado se guarda en app/services/sesion.py - las vistas se recrean en cada cambio de sección y los servicios también necesitan saber quién es
+- 21/12/26 Los permisos se comprueban en los servicios (sesion.requerir_admin() en digimon_service y usuario_service) además de ocultar botones y la pestaña Usuarios; las vistas escriben a través de los servicios - ocultar un botón no impide la operación
+- 21/12/26 Login: «Usuario o contraseña incorrectos.» tanto si el usuario no existe como si la contraseña falla, y se verifica contra un hash de relleno cuando no existe - no se revela qué usuarios hay ni por el mensaje ni por el tiempo
+- 21/12/26 El registro siempre crea rol «usuario» y deja la sesión iniciada - el rol no es un parámetro del registro
+- 21/12/26 No se puede quitar el rol al último administrador, y un administrador no puede cambiar su propio rol - nadie se queda sin poder administrar
+- 21/12/26 Ampliación nuestra en la 7.3 (no la pedía el cuaderno): favoritos por usuario (requisito 12). El usuario se toma siempre de la sesión; la lista usa digimon_repository.buscar(favoritos_de=...) (EXISTS) y el corazón de la tabla usa los ids en una sola consulta - nadie toca favoritos ajenos y no hay una consulta por fila
+- 21/12/26 Con echo=True se ve el hash en los INSERT de usuarios - no compartir esa salida; más adelante, poder desactivar echo desde el .env
 
 ## 7. Convenciones de código
 - Nombres en español (dominio) y docstrings en español
@@ -136,12 +150,12 @@ Reglas de borrado:
 - Los scripts se ejecutan desde la raíz con `python -m scripts.nombre_script`
 
 ## 8. Estado actual
-- Hecho: entorno y repositorio (fase 0); requisitos y modelo de datos (fase 1); modelos, base de datos y configuración (fase 2); esqueleto de la interfaz (fase 3); CRUD de Digimon (fase 4); catálogos fijos y datos iniciales idempotentes (fase 5); búsqueda por nombre, filtros combinables, orden por columnas y paginación de 15 en 15, y análisis de las diferencias SQLite/MariaDB (fase 6)
-- Funciona: python -m pytest -v (31 pruebas en verde); python main.py muestra el listado con búsqueda, filtros, orden al pulsar las cabeceras y paginación, además de crear, editar, borrar y cargar datos de ejemplo
+- Hecho: fases 0 a 6 (entorno, modelo, CRUD, catálogos, datos iniciales, búsqueda, filtros, orden y paginación); fase 7: hash de contraseñas con Argon2id, usuario_repository, crear_admin.py, login y registro, sesión, permisos por rol en interfaz y servicios, pantalla Usuarios con cambio de rol y, como ampliación nuestra en la 7.3, favoritos por usuario
+- Funciona: python -m pytest -v (60 pruebas en verde); python -m scripts.crear_admin crea el primer administrador; python main.py empieza por el login y muestra a cada rol solo sus opciones
 - Errores abiertos: ninguno
 
 ## 9. Siguiente tarea
-- [objetivo del cuaderno de la fase 7]
+- [objetivo del cuaderno de la fase 8]
 
 ## 10. Código de referencia
 (Pega solo los archivos necesarios para la tarea, completos)

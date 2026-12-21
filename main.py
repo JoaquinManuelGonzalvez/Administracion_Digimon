@@ -1,53 +1,80 @@
-"""Punto de entrada: ventana con barra lateral de navegación y contenido."""
+"""Punto de entrada: muestra el login y, tras entrar, la ventana con la barra lateral."""
 
 import flet as ft
 
+from app.components.barra_navegacion import BarraNavegacion, Seccion
+from app.services import auth_service, sesion
 from app.views.digimon_lista_view import DigimonListaView
 from app.views.favoritos_view import FavoritosView
+from app.views.login_view import LoginView
+from app.views.registro_view import RegistroView
 from app.views.usuarios_view import UsuariosView
+
+# Todas las secciones posibles. Usuarios solo la ven los administradores.
+SECCIONES = [
+    Seccion("Digimon", ft.Icons.PETS_OUTLINED, ft.Icons.PETS),
+    Seccion("Favoritos", ft.Icons.FAVORITE_BORDER, ft.Icons.FAVORITE),
+    Seccion("Usuarios", ft.Icons.PEOPLE_OUTLINE, ft.Icons.PEOPLE, solo_admin=True),
+]
+
+# Qué pantalla se construye para cada sección.
+PANTALLAS = {
+    "Digimon": DigimonListaView,
+    "Favoritos": FavoritosView,
+    "Usuarios": UsuariosView,
+}
 
 
 def main(page: ft.Page):
-    """Construye la ventana: barra lateral a la izquierda y contenido a la derecha."""
+    """Configura la página y empieza por el login."""
     page.title = "Administración Digimon"
 
-    # Una pantalla por opción de la barra, en el MISMO orden que los destinos.
-    pantallas = [DigimonListaView(), FavoritosView(), UsuariosView()]
+    def mostrar(control: ft.Control) -> None:
+        """Sustituye todo lo que hay en la ventana por el control indicado."""
+        page.controls.clear()
+        page.add(control)
 
-    # Zona de la derecha. Al arrancar muestra la primera pantalla (índice 0).
-    contenido = ft.Container(content=pantallas[0].construir(), expand=True, padding=20)
-
-    def cambiar_seccion(e: ft.Event[ft.NavigationRail]):
-        """Se ejecuta al pulsar una opción de la barra (evento on_change)."""
-        indice = e.control.selected_index  # 0, 1 o 2 según la opción pulsada
-        if indice is None:
-            return
-        contenido.content = pantallas[indice].construir()
-        page.update()  # envía el cambio a la ventana
-
-    barra = ft.NavigationRail(
-        selected_index=0,  # opción marcada al arrancar
-        label_type=ft.NavigationRailLabelType.ALL,
-        on_change=cambiar_seccion,
-        destinations=[
-            ft.NavigationRailDestination(
-                icon=ft.Icons.PETS_OUTLINED, selected_icon=ft.Icons.PETS, label="Digimon"
-            ),
-            ft.NavigationRailDestination(
-                icon=ft.Icons.FAVORITE_BORDER, selected_icon=ft.Icons.FAVORITE, label="Favoritos"
-            ),
-            ft.NavigationRailDestination(
-                icon=ft.Icons.PEOPLE_OUTLINE, selected_icon=ft.Icons.PEOPLE, label="Usuarios"
-            ),
-        ],
-    )
-
-    page.add(
-        ft.Row(
-            controls=[barra, ft.VerticalDivider(width=1), contenido],
-            expand=True,
+    def mostrar_login(nombre_inicial: str = "") -> None:
+        mostrar(
+            LoginView(
+                al_entrar=mostrar_aplicacion,
+                al_crear_cuenta=mostrar_registro,
+                nombre_inicial=nombre_inicial,
+            ).construir()
         )
-    )
+
+    def mostrar_registro() -> None:
+        mostrar(RegistroView(al_registrarse=mostrar_aplicacion, al_volver=mostrar_login).construir())
+
+    def cerrar_sesion() -> None:
+        auth_service.cerrar_sesion()
+        mostrar_login()
+
+    def mostrar_aplicacion() -> None:
+        """Ventana principal: barra lateral según el rol y contenido de la sección elegida."""
+        usuario = sesion.usuario_actual()
+        contenido = ft.Container(expand=True, padding=20)
+
+        def seleccionar(seccion: Seccion) -> None:
+            contenido.content = PANTALLAS[seccion.titulo]().construir()
+            page.update()
+
+        barra = BarraNavegacion(
+            secciones=SECCIONES,
+            es_admin=usuario.es_admin,
+            nombre_usuario=usuario.nombre_usuario,
+            al_seleccionar=seleccionar,
+            al_cerrar_sesion=cerrar_sesion,
+        )
+        contenido.content = PANTALLAS[barra.visibles[0].titulo]().construir()
+        mostrar(
+            ft.Row(
+                controls=[barra.construir(), ft.VerticalDivider(width=1), contenido],
+                expand=True,
+            )
+        )
+
+    mostrar_login()
 
 
 if __name__ == "__main__":
