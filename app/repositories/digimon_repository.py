@@ -1,4 +1,4 @@
-"""Acceso a datos de los Digimon: CRUD y búsqueda por nombre.
+"""Acceso a datos de los Digimon: CRUD, búsqueda por nombre y filtros.
 
 Es la única parte de la aplicación que consulta la tabla digimones. Devuelve
 objetos DigimonDTO (app/schemas.py), nunca modelos de SQLAlchemy, para que las
@@ -40,11 +40,52 @@ _CARGAR_CATALOGOS = (
 # Lectura
 # --------------------------------------------------------------------------
 
-def listar_todos() -> list[DigimonDTO]:
-    """Devuelve todos los Digimon ordenados por nombre."""
+def buscar(
+    texto: str | None = None,
+    etapa_id: int | None = None,
+    atributo_id: int | None = None,
+    tipo_id: int | None = None,
+) -> list[DigimonDTO]:
+    """Devuelve los Digimon que cumplen TODOS los filtros indicados, ordenados por nombre.
+
+    Cada filtro es opcional: si vale None (o el texto está vacío), esa condición
+    no se añade a la consulta. Los que sí se indican se combinan con AND.
+
+    - texto: parte del nombre, sin distinguir mayúsculas ("GU" encuentra a Agumon).
+    - etapa_id, atributo_id, tipo_id: id del catálogo por el que filtrar.
+
+    Sin ningún filtro devuelve todos los Digimon, igual que listar_todos().
+    """
+    # 1. Consulta base: todos los Digimon, con sus catálogos en el mismo SELECT.
+    consulta = select(Digimon).options(*_CARGAR_CATALOGOS)
+
+    # 2. Cada filtro con valor añade un .where(). Varios .where() se unen con AND.
+    texto = (texto or "").strip()
+    if texto:
+        consulta = consulta.where(Digimon.nombre.ilike(f"%{texto}%"))
+    if etapa_id is not None:
+        consulta = consulta.where(Digimon.etapa_id == etapa_id)
+    if atributo_id is not None:
+        consulta = consulta.where(Digimon.atributo_id == atributo_id)
+    if tipo_id is not None:
+        consulta = consulta.where(Digimon.tipo_id == tipo_id)
+
+    # 3. Orden fijo por nombre. Hasta aquí no se ha consultado nada: solo se ha
+    #    construido la sentencia. Se ejecuta al pasarla a session.scalars().
+    consulta = consulta.order_by(Digimon.nombre)
+
     with SessionLocal() as session:
-        consulta = select(Digimon).options(*_CARGAR_CATALOGOS).order_by(Digimon.nombre)
         return [_a_dto(digimon) for digimon in session.scalars(consulta)]
+
+
+def listar_todos() -> list[DigimonDTO]:
+    """Devuelve todos los Digimon ordenados por nombre (buscar() sin filtros)."""
+    return buscar()
+
+
+def buscar_por_nombre(texto: str) -> list[DigimonDTO]:
+    """Devuelve los Digimon cuyo nombre contiene el texto, sin distinguir mayúsculas."""
+    return buscar(texto=texto)
 
 
 def obtener_por_id(digimon_id: int) -> DigimonDTO | None:
@@ -52,21 +93,6 @@ def obtener_por_id(digimon_id: int) -> DigimonDTO | None:
     with SessionLocal() as session:
         digimon = session.get(Digimon, digimon_id, options=_CARGAR_CATALOGOS)
         return _a_dto(digimon) if digimon else None
-
-
-def buscar_por_nombre(texto: str) -> list[DigimonDTO]:
-    """Devuelve los Digimon cuyo nombre contiene el texto, sin distinguir mayúsculas.
-
-    Por ejemplo, "GU" encuentra a "Agumon". Los resultados van ordenados por nombre.
-    """
-    with SessionLocal() as session:
-        consulta = (
-            select(Digimon)
-            .options(*_CARGAR_CATALOGOS)
-            .where(Digimon.nombre.ilike(f"%{texto.strip()}%"))
-            .order_by(Digimon.nombre)
-        )
-        return [_a_dto(digimon) for digimon in session.scalars(consulta)]
 
 
 # --------------------------------------------------------------------------

@@ -226,3 +226,61 @@ def test_id_inexistente(catalogos):
         )
         is None
     )
+
+
+
+# --------------------------------------------------------------------------
+# Búsqueda con filtros combinables
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def tres_digimon(catalogos):
+    """Agumon (Novato, Vacuna, Reptil), Gabumon (Novato, Datos, Bestia) y
+    Greymon (Campeón, Vacuna, Reptil). Devuelve los id de los catálogos."""
+    crear_agumon(catalogos)
+    crear_gabumon(catalogos)
+    repo.crear(
+        "Greymon",
+        etapa_id=catalogos["campeon"],
+        atributo_id=catalogos["vacuna"],
+        tipo_id=catalogos["reptil"],
+    )
+    return catalogos
+
+
+def nombres(digimones):
+    """Lista de nombres, para comparar resultados de forma sencilla."""
+    return [digimon.nombre for digimon in digimones]
+
+
+def test_buscar_sin_filtros_devuelve_lo_mismo_que_listar_todos(tres_digimon):
+    assert repo.buscar() == repo.listar_todos()
+    assert nombres(repo.buscar()) == ["Agumon", "Gabumon", "Greymon"]
+
+
+def test_buscar_solo_por_texto(tres_digimon):
+    assert nombres(repo.buscar(texto="GU")) == ["Agumon"]
+    # Un texto con solo espacios cuenta como «sin filtro».
+    assert nombres(repo.buscar(texto="   ")) == ["Agumon", "Gabumon", "Greymon"]
+
+
+def test_buscar_solo_por_etapa(tres_digimon):
+    c = tres_digimon
+    assert nombres(repo.buscar(etapa_id=c["novato"])) == ["Agumon", "Gabumon"]
+
+
+def test_buscar_texto_etapa_y_atributo_combinados(tres_digimon):
+    c = tres_digimon
+    resultado = repo.buscar(texto="mon", etapa_id=c["novato"], atributo_id=c["vacuna"])
+    assert nombres(resultado) == ["Agumon"]
+
+
+def test_buscar_atributo_y_tipo_combinados(tres_digimon):
+    c = tres_digimon
+    resultado = repo.buscar(atributo_id=c["vacuna"], tipo_id=c["reptil"])
+    assert nombres(resultado) == ["Agumon", "Greymon"]
+
+
+def test_buscar_sin_resultados(tres_digimon):
+    c = tres_digimon
+    assert repo.buscar(etapa_id=c["campeon"], atributo_id=c["datos"]) == []

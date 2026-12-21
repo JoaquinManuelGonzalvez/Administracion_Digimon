@@ -1,7 +1,8 @@
-"""Pantalla de la sección Digimon: listado en una tabla, con alta, edición y borrado."""
+"""Pantalla de la sección Digimon: búsqueda, filtros y listado, con alta, edición y borrado."""
 
 import flet as ft
 
+from app.components.barra_filtros import BarraFiltros
 from app.components.dialogo_confirmacion import DialogoConfirmacion
 from app.repositories import digimon_repository
 from app.schemas import DigimonDTO
@@ -12,9 +13,10 @@ COLUMNAS = ("Nombre", "Etapa", "Atributo", "Tipo", "Acciones")
 
 
 class DigimonListaView:
-    """Listado de todos los Digimon en una tabla (DataTable).
+    """Listado de Digimon en una tabla (DataTable), con barra de búsqueda y filtros.
 
-    Solo usa el repositorio: no importa SQLAlchemy ni app/models.py.
+    Solo usa repositorios y servicios: no importa SQLAlchemy ni app/models.py,
+    y no filtra nada en Python: los filtros los aplica la consulta del repositorio.
     """
 
     def construir(self) -> ft.Control:
@@ -23,6 +25,7 @@ class DigimonListaView:
         Lee los Digimon cada vez que se llama, así que al volver a la sección
         se ven los datos actuales de la base de datos.
         """
+        self.barra = BarraFiltros(al_buscar=self._refrescar)
         self.contador = ft.Text()
         self.zona_tabla = ft.Container()
         self._cargar_datos()
@@ -49,6 +52,7 @@ class DigimonListaView:
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
+                self.barra.construir(),
                 self.contador,
                 self.zona_tabla,
             ],
@@ -113,16 +117,28 @@ class DigimonListaView:
     # ----------------------------------------------------------------------
 
     def _refrescar(self) -> None:
-        """Vuelve a leer los Digimon y redibuja la tabla (tras crear o editar)."""
+        """Vuelve a buscar con los filtros actuales y redibuja la pantalla.
+
+        Se usa al pulsar Buscar o Limpiar y después de crear, editar o borrar,
+        así que los filtros se mantienen tras cada cambio.
+        """
         self._cargar_datos()
         self.columna.update()
 
     def _cargar_datos(self) -> None:
-        """Lee los Digimon del repositorio y rellena el contador y la tabla."""
-        digimones = digimon_repository.listar_todos()
-        self.contador.value = f"{len(digimones)} Digimon en total"
+        """Pide al repositorio los Digimon que cumplen los filtros y rellena la tabla."""
+        digimones = digimon_repository.buscar(**self.barra.valores())
+        hay_filtros = self.barra.hay_filtros()
+
+        if hay_filtros:
+            self.contador.value = f"{len(digimones)} Digimon encontrados"
+        else:
+            self.contador.value = f"{len(digimones)} Digimon en total"
+
         if digimones:
             self.zona_tabla.content = self._crear_tabla(digimones)
+        elif hay_filtros:
+            self.zona_tabla.content = ft.Text("Ningún Digimon coincide con los filtros.", italic=True)
         else:
             self.zona_tabla.content = ft.Text("Todavía no hay ningún Digimon.", italic=True)
 
