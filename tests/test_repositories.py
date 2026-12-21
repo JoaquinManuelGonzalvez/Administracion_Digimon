@@ -284,3 +284,101 @@ def test_buscar_atributo_y_tipo_combinados(tres_digimon):
 def test_buscar_sin_resultados(tres_digimon):
     c = tres_digimon
     assert repo.buscar(etapa_id=c["campeon"], atributo_id=c["datos"]) == []
+
+
+# --------------------------------------------------------------------------
+# Orden y paginación
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def doce_digimon(catalogos):
+    """Digi01...Digi12: los impares son Novato y los pares Campeón (muchos empates)."""
+    for numero in range(1, 13):
+        repo.crear(
+            f"Digi{numero:02d}",
+            etapa_id=catalogos["novato"] if numero % 2 else catalogos["campeon"],
+            atributo_id=catalogos["vacuna"],
+            tipo_id=catalogos["reptil"],
+        )
+    return catalogos
+
+
+def test_primera_pagina_y_totales(doce_digimon):
+    pagina = repo.buscar_pagina(pagina=1, tamano_pagina=5)
+
+    assert nombres(pagina.digimones) == ["Digi01", "Digi02", "Digi03", "Digi04", "Digi05"]
+    assert (pagina.total, pagina.pagina, pagina.total_paginas) == (12, 1, 3)
+    assert (pagina.desde, pagina.hasta) == (1, 5)
+
+
+def test_ultima_pagina_incompleta(doce_digimon):
+    pagina = repo.buscar_pagina(pagina=3, tamano_pagina=5)
+
+    assert nombres(pagina.digimones) == ["Digi11", "Digi12"]
+    assert (pagina.desde, pagina.hasta) == (11, 12)
+
+
+def test_pagina_inexistente_devuelve_la_ultima(doce_digimon):
+    pagina = repo.buscar_pagina(pagina=99, tamano_pagina=5)
+
+    assert pagina.pagina == 3
+    assert nombres(pagina.digimones) == ["Digi11", "Digi12"]
+
+
+def test_paginas_con_empates_no_repiten_ni_pierden(doce_digimon):
+    # Ordenar por etapa deja 6 empates en cada etapa: el desempate por nombre
+    # hace que, juntando todas las páginas, salga cada Digimon una sola vez.
+    vistos = []
+    for numero in (1, 2, 3):
+        pagina = repo.buscar_pagina(orden="etapa", pagina=numero, tamano_pagina=5)
+        vistos += nombres(pagina.digimones)
+
+    assert len(vistos) == 12
+    assert sorted(vistos) == [f"Digi{n:02d}" for n in range(1, 13)]
+    # Primero los Novato (impares) y después los Campeón (pares), cada grupo por nombre.
+    assert vistos[:6] == ["Digi01", "Digi03", "Digi05", "Digi07", "Digi09", "Digi11"]
+
+
+def test_paginacion_respeta_los_filtros(doce_digimon):
+    c = doce_digimon
+    pagina = repo.buscar_pagina(etapa_id=c["campeon"], pagina=2, tamano_pagina=5)
+
+    assert pagina.total == 6
+    assert nombres(pagina.digimones) == ["Digi12"]
+
+
+def test_orden_por_etapa_sigue_la_evolucion(tres_digimon):
+    # Novato se insertó antes que Campeón, así que tiene un id menor.
+    ascendente = repo.buscar_pagina(orden="etapa", ascendente=True)
+    descendente = repo.buscar_pagina(orden="etapa", ascendente=False)
+
+    assert nombres(ascendente.digimones) == ["Agumon", "Gabumon", "Greymon"]
+    assert nombres(descendente.digimones) == ["Greymon", "Agumon", "Gabumon"]
+
+
+def test_orden_por_atributo_alfabetico(tres_digimon):
+    pagina = repo.buscar_pagina(orden="atributo")
+
+    # Datos (Gabumon) antes que Vacuna (Agumon y Greymon, desempatados por nombre).
+    assert nombres(pagina.digimones) == ["Gabumon", "Agumon", "Greymon"]
+
+
+def test_orden_por_tipo_descendente_con_desempate(tres_digimon):
+    pagina = repo.buscar_pagina(orden="tipo", ascendente=False)
+
+    # Reptil (Agumon y Greymon, por nombre) antes que Bestia (Gabumon).
+    assert nombres(pagina.digimones) == ["Agumon", "Greymon", "Gabumon"]
+
+
+def test_pagina_sin_resultados(tres_digimon):
+    c = tres_digimon
+    pagina = repo.buscar_pagina(etapa_id=c["campeon"], atributo_id=c["datos"])
+
+    assert pagina.digimones == []
+    assert (pagina.total, pagina.pagina, pagina.total_paginas) == (0, 1, 1)
+    assert (pagina.desde, pagina.hasta) == (0, 0)
+
+
+def test_orden_desconocido_lanza_error(tres_digimon):
+    with pytest.raises(ValueError, match="Orden desconocido"):
+        repo.buscar_pagina(orden="color")

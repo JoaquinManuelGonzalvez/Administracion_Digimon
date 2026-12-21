@@ -1,4 +1,4 @@
-"""Acceso a datos de los Digimon: CRUD, búsqueda por nombre y filtros.
+"""Acceso a datos de los Digimon: CRUD, búsqueda, filtros, orden y paginación.
 
 Es la única parte de la aplicación que consulta la tabla digimones. Devuelve
 objetos DigimonDTO (app/schemas.py), nunca modelos de SQLAlchemy, para que las
@@ -9,15 +9,21 @@ bloque with. Si algo falla antes del commit(), la sesión se cierra sin guardar
 nada (equivale a un ROLLBACK).
 """
 
+import math
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import SessionLocal
-from app.models import Digimon
-from app.schemas import DigimonDTO
+from app.models import Atributo, Digimon, Tipo
+from app.schemas import DigimonDTO, PaginaDigimon
 
 LONGITUD_MAXIMA_NOMBRE = 50
+TAMANO_PAGINA = 10
+
+# Columnas por las que se puede ordenar el listado.
+ORDENES = ("nombre", "etapa", "atributo", "tipo")
 
 
 class NombreRepetidoError(ValueError):
@@ -46,36 +52,73 @@ def buscar(
     atributo_id: int | None = None,
     tipo_id: int | None = None,
 ) -> list[DigimonDTO]:
-    """Devuelve los Digimon que cumplen TODOS los filtros indicados, ordenados por nombre.
+    """Devuelve TODOS los Digimon que cumplen los filtros, ordenados por nombre (sin paginar).
 
     Cada filtro es opcional: si vale None (o el texto está vacío), esa condición
     no se añade a la consulta. Los que sí se indican se combinan con AND.
-
-    - texto: parte del nombre, sin distinguir mayúsculas ("GU" encuentra a Agumon).
-    - etapa_id, atributo_id, tipo_id: id del catálogo por el que filtrar.
-
     Sin ningún filtro devuelve todos los Digimon, igual que listar_todos().
     """
-    # 1. Consulta base: todos los Digimon, con sus catálogos en el mismo SELECT.
     consulta = select(Digimon).options(*_CARGAR_CATALOGOS)
-
-    # 2. Cada filtro con valor añade un .where(). Varios .where() se unen con AND.
-    texto = (texto or "").strip()
-    if texto:
-        consulta = consulta.where(Digimon.nombre.ilike(f"%{texto}%"))
-    if etapa_id is not None:
-        consulta = consulta.where(Digimon.etapa_id == etapa_id)
-    if atributo_id is not None:
-        consulta = consulta.where(Digimon.atributo_id == atributo_id)
-    if tipo_id is not None:
-        consulta = consulta.where(Digimon.tipo_id == tipo_id)
-
-    # 3. Orden fijo por nombre. Hasta aquí no se ha consultado nada: solo se ha
-    #    construido la sentencia. Se ejecuta al pasarla a session.scalars().
+    consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id)
     consulta = consulta.order_by(Digimon.nombre)
 
     with SessionLocal() as session:
         return [_a_dto(digimon) for digimon in session.scalars(consulta)]
+
+
+def buscar_pagina(
+    texto: str | None = None,
+    etapa_id: int | None = None,
+    atributo_id: int | None = None,
+    tipo_id: int | None = None,
+    *,
+    orden: str = "nombre",
+    ascendente: bool = True,
+    pagina: int = 1,
+    tamano_pagina: int = TAMANO_PAGINA,
+) -> PaginaDigimon:
+    """Devuelve UNA página de los Digimon que cumplen los filtros, ya ordenada.
+
+    - Filtros: los mismos que buscar(), opcionales y combinados con AND.
+    - orden: "nombre", "etapa" (por orden de evolución), "atributo" o "tipo"
+      (alfabéticamente). Los empates se deshacen por nombre.
+    - pagina: empieza en 1. Si es mayor que la última, se devuelve la última.
+
+    Hace dos consultas: una cuenta el total de resultados y otra trae solo los
+    Digimon de la página (con LIMIT y OFFSET).
+
+    Raises:
+        ValueError: si el orden no existe o el tamaño de página es menor que 1.
+    """
+    if orden not in ORDENES:
+        raise ValueError(f"Orden desconocido: {orden!r}. Usa uno de {ORDENES}.")
+    if tamano_pagina < 1:
+        raise ValueError("El tamaño de página debe ser 1 o más.")
+
+    with SessionLocal() as session:
+        # 1. ¿Cuántos resultados hay en total con estos filtros? (sin LIMIT)
+        consulta_total = select(func.count()).select_from(Digimon)
+        consulta_total = _filtrar(consulta_total, texto, etapa_id, atributo_id, tipo_id)
+        total = session.scalar(consulta_total)
+
+        # 2. Página válida: entre 1 y la última (siempre hay al menos 1 página).
+        total_paginas = max(1, math.ceil(total / tamano_pagina))
+        pagina = min(max(pagina, 1), total_paginas)
+
+        # 3. Solo los Digimon de esa página, en el orden pedido.
+        consulta = select(Digimon).options(*_CARGAR_CATALOGOS)
+        consulta = _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id)
+        consulta = _ordenar(consulta, orden, ascendente)
+        consulta = consulta.limit(tamano_pagina).offset((pagina - 1) * tamano_pagina)
+
+        digimones = [_a_dto(digimon) for digimon in session.scalars(consulta)]
+
+    return PaginaDigimon(
+        digimones=digimones,
+        total=total,
+        pagina=pagina,
+        tamano_pagina=tamano_pagina,
+    )
 
 
 def listar_todos() -> list[DigimonDTO]:
@@ -186,6 +229,50 @@ def borrar(digimon_id: int) -> bool:
 # --------------------------------------------------------------------------
 # Funciones internas (el guion bajo indica que no se usan fuera de este archivo)
 # --------------------------------------------------------------------------
+
+def _filtrar(consulta, texto, etapa_id, atributo_id, tipo_id):
+    """Añade a la consulta un .where() por cada filtro con valor (se combinan con AND).
+
+    Sirve tanto para la consulta que trae Digimon como para la que los cuenta.
+    """
+    texto = (texto or "").strip()
+    if texto:
+        consulta = consulta.where(Digimon.nombre.ilike(f"%{texto}%"))
+    if etapa_id is not None:
+        consulta = consulta.where(Digimon.etapa_id == etapa_id)
+    if atributo_id is not None:
+        consulta = consulta.where(Digimon.atributo_id == atributo_id)
+    if tipo_id is not None:
+        consulta = consulta.where(Digimon.tipo_id == tipo_id)
+    return consulta
+
+
+def _ordenar(consulta, orden: str, ascendente: bool):
+    """Añade el ORDER BY pedido y, si hace falta, el desempate por nombre.
+
+    - "nombre": por el nombre del Digimon (es único, no necesita desempate).
+    - "etapa": por etapa_id, que sigue el orden de evolución (Bebé, Novato...).
+      Está en la propia tabla digimones, así que no hace falta JOIN.
+    - "atributo" y "tipo": por el NOMBRE del atributo o del tipo, que está en
+      otra tabla: hace falta un JOIN propio para poder usarlo en el ORDER BY.
+    """
+    if orden == "nombre":
+        columna = Digimon.nombre
+    elif orden == "etapa":
+        columna = Digimon.etapa_id
+    elif orden == "atributo":
+        consulta = consulta.join(Digimon.atributo)
+        columna = Atributo.nombre
+    else:  # "tipo"
+        consulta = consulta.join(Digimon.tipo)
+        columna = Tipo.nombre
+
+    columna = columna.asc() if ascendente else columna.desc()
+    if orden == "nombre":
+        return consulta.order_by(columna)
+    # Desempate: entre Digimon con el mismo valor, siempre por nombre (que es único).
+    return consulta.order_by(columna, Digimon.nombre)
+
 
 def _validar_nombre(nombre: str) -> str:
     """Quita los espacios de los extremos y comprueba que el nombre es válido."""

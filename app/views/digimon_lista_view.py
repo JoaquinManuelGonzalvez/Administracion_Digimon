@@ -1,22 +1,31 @@
-"""Pantalla de la sección Digimon: búsqueda, filtros y listado, con alta, edición y borrado."""
+"""Pantalla de la sección Digimon: búsqueda, filtros, orden y paginación, con alta, edición y borrado."""
 
 import flet as ft
 
 from app.components.barra_filtros import BarraFiltros
 from app.components.dialogo_confirmacion import DialogoConfirmacion
+from app.components.tabla_paginada import ControlesPaginacion
 from app.repositories import digimon_repository
 from app.schemas import DigimonDTO
 from app.services import datos_iniciales
 from app.views.digimon_form_view import DigimonFormView
 
-COLUMNAS = ("Nombre", "Etapa", "Atributo", "Tipo", "Acciones")
+# (título de la columna, clave de orden para el repositorio o None si no se ordena)
+COLUMNAS = (
+    ("Nombre", "nombre"),
+    ("Etapa", "etapa"),
+    ("Atributo", "atributo"),
+    ("Tipo", "tipo"),
+    ("Acciones", None),
+)
 
 
 class DigimonListaView:
-    """Listado de Digimon en una tabla (DataTable), con barra de búsqueda y filtros.
+    """Listado de Digimon en una tabla (DataTable), con búsqueda, filtros, orden y paginación.
 
-    Solo usa repositorios y servicios: no importa SQLAlchemy ni app/models.py,
-    y no filtra nada en Python: los filtros los aplica la consulta del repositorio.
+    Solo usa repositorios y servicios: no importa SQLAlchemy ni app/models.py.
+    No filtra, ordena ni pagina nada en Python: lo hace la consulta del
+    repositorio. La vista solo guarda qué página, columna y sentido hay elegidos.
     """
 
     def construir(self) -> ft.Control:
@@ -25,8 +34,13 @@ class DigimonListaView:
         Lee los Digimon cada vez que se llama, así que al volver a la sección
         se ven los datos actuales de la base de datos.
         """
-        self.barra = BarraFiltros(al_buscar=self._refrescar)
-        self.contador = ft.Text()
+        # Estado elegido por el usuario (por defecto: nombre ascendente, página 1).
+        self.orden = "nombre"
+        self.ascendente = True
+        self.pagina = 1
+
+        self.barra = BarraFiltros(al_buscar=self._nueva_busqueda)
+        self.paginacion = ControlesPaginacion(al_cambiar_pagina=self._ir_a_pagina)
         self.zona_tabla = ft.Container()
         self._cargar_datos()
 
@@ -53,8 +67,8 @@ class DigimonListaView:
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
                 self.barra.construir(),
-                self.contador,
                 self.zona_tabla,
+                self.paginacion.construir(),
             ],
             scroll=ft.ScrollMode.AUTO,  # barra de desplazamiento si hay muchos
             expand=True,
@@ -116,25 +130,52 @@ class DigimonListaView:
     # Funciones internas
     # ----------------------------------------------------------------------
 
-    def _refrescar(self) -> None:
-        """Vuelve a buscar con los filtros actuales y redibuja la pantalla.
+    def _nueva_busqueda(self) -> None:
+        """Buscar o Limpiar: los resultados cambian, así que se vuelve a la página 1."""
+        self.pagina = 1
+        self._refrescar()
 
-        Se usa al pulsar Buscar o Limpiar y después de crear, editar o borrar,
-        así que los filtros se mantienen tras cada cambio.
+    def _ir_a_pagina(self, pagina: int) -> None:
+        """Anterior o Siguiente: se pide otra página con los mismos filtros y orden."""
+        self.pagina = pagina
+        self._refrescar()
+
+    def _ordenar(self, e: ft.DataColumnSortEvent) -> None:
+        """Clic en una cabecera: Flet indica la columna y el sentido (asc. al primer clic)."""
+        self.orden = COLUMNAS[e.column_index][1]
+        self.ascendente = e.ascending
+        self.pagina = 1
+        self._refrescar()
+
+    def _refrescar(self) -> None:
+        """Vuelve a consultar con los filtros, orden y página actuales y redibuja.
+
+        Después de crear, editar o borrar se mantienen filtros, orden y página.
+        Si la página ya no existe (por ejemplo, al borrar el último Digimon de la
+        última página), el repositorio devuelve la última que sí existe.
         """
         self._cargar_datos()
         self.columna.update()
 
     def _cargar_datos(self) -> None:
         """Pide al repositorio los Digimon que cumplen los filtros y rellena la tabla."""
-        digimones = digimon_repository.buscar(**self.barra.valores())
+        resultado = digimon_repository.buscar_pagina(
+            **self.barra.valores(),
+            orden=self.orden,
+            ascendente=self.ascendente,
+            pagina=self.pagina,
+        )
+        self.pagina = resultado.pagina  # por si el repositorio la ha corregido
+        self.paginacion.actualizar(
+            resultado.pagina,
+            resultado.total_paginas,
+            resultado.desde,
+            resultado.hasta,
+            resultado.total,
+        )
+
+        digimones = resultado.digimones
         hay_filtros = self.barra.hay_filtros()
-
-        if hay_filtros:
-            self.contador.value = f"{len(digimones)} Digimon encontrados"
-        else:
-            self.contador.value = f"{len(digimones)} Digimon en total"
-
         if digimones:
             self.zona_tabla.content = self._crear_tabla(digimones)
         elif hay_filtros:
@@ -143,10 +184,23 @@ class DigimonListaView:
             self.zona_tabla.content = ft.Text("Todavía no hay ningún Digimon.", italic=True)
 
     def _crear_tabla(self, digimones: list[DigimonDTO]) -> ft.DataTable:
-        """Crea la tabla con una columna por cada nombre de COLUMNAS y una fila por Digimon."""
+        """Crea la tabla: cabeceras ordenables (menos Acciones) y una fila por Digimon.
+
+        sort_column_index y sort_ascending hacen que Flet dibuje la flecha en la
+        cabecera de la columna por la que se está ordenando.
+        """
+        claves = [clave for _, clave in COLUMNAS]
         return ft.DataTable(
-            columns=[ft.DataColumn(label=ft.Text(titulo)) for titulo in COLUMNAS],
+            columns=[
+                ft.DataColumn(
+                    label=ft.Text(titulo),
+                    on_sort=self._ordenar if clave else None,
+                )
+                for titulo, clave in COLUMNAS
+            ],
             rows=[self._crear_fila(digimon) for digimon in digimones],
+            sort_column_index=claves.index(self.orden),
+            sort_ascending=self.ascendente,
         )
 
     def _crear_fila(self, digimon: DigimonDTO) -> ft.DataRow:
