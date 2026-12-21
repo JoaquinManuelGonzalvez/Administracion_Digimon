@@ -59,3 +59,21 @@ class PaginaDigimon:
     def hasta(self) -> int:
         """Posición del último Digimon de la página (0 si no hay ninguno)."""
         return (self.pagina - 1) * self.tamano_pagina + len(self.digimones)
+
+
+@dataclass(frozen=True)
+class UsuarioDTO:
+    """Datos de un usuario que pueden llegar a la interfaz.
+
+    No incluye el hash de la contraseña: ese dato nunca sale de la capa de
+    repositorios y servicios.
+    """
+
+    id: int
+    nombre_usuario: str
+    rol: str  # "admin" o "usuario"
+
+    @property
+    def es_admin(self) -> bool:
+        """True si el usuario tiene rol de administrador."""
+        return self.rol == "admin"

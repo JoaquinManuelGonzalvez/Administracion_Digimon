@@ -1,4 +1,4 @@
-"""Pruebas de app/repositories/digimon_repository.py.
+"""Pruebas de los repositorios: digimon_repository.py y usuario_repository.py.
 
 Cada prueba usa una base de datos SQLite nueva y vacía en una carpeta temporal,
 así que nunca se toca digimon.db.
@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from app.database import Base
 from app.models import Atributo, Etapa, Tipo
 from app.repositories import digimon_repository as repo
+from app.repositories import usuario_repository as usuarios_repo
 
 
 # --------------------------------------------------------------------------
@@ -23,7 +24,7 @@ from app.repositories import digimon_repository as repo
 
 @pytest.fixture
 def fabrica_sesiones(tmp_path, monkeypatch):
-    """Crea una base de datos de prueba vacía y hace que el repositorio la use."""
+    """Crea una base de datos de prueba vacía y hace que los repositorios la usen."""
     engine = create_engine(f"sqlite:///{tmp_path / 'prueba.db'}")
 
     @event.listens_for(engine, "connect")
@@ -36,9 +37,10 @@ def fabrica_sesiones(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     fabrica = sessionmaker(bind=engine)
 
-    # Durante la prueba, el repositorio usa esta fábrica en lugar de la de
+    # Durante la prueba, los repositorios usan esta fábrica en lugar de la de
     # app/database.py. Al terminar, monkeypatch deja la original.
     monkeypatch.setattr(repo, "SessionLocal", fabrica)
+    monkeypatch.setattr(usuarios_repo, "SessionLocal", fabrica)
     yield fabrica
     engine.dispose()
 
@@ -382,3 +384,67 @@ def test_pagina_sin_resultados(tres_digimon):
 def test_orden_desconocido_lanza_error(tres_digimon):
     with pytest.raises(ValueError, match="Orden desconocido"):
         repo.buscar_pagina(orden="color")
+
+
+# --------------------------------------------------------------------------
+# Usuarios
+# --------------------------------------------------------------------------
+# El repositorio no calcula hashes, así que aquí basta un texto cualquiera.
+HASH_PRUEBA = "hash-de-prueba"
+
+
+def test_crear_usuario_y_obtenerlo(fabrica_sesiones):
+    creado = usuarios_repo.crear("  Tai  ", HASH_PRUEBA)
+
+    assert creado.nombre_usuario == "Tai"
+    assert creado.rol == "usuario"  # rol por defecto (requisito 2)
+    assert creado.es_admin is False
+    assert not hasattr(creado, "password_hash")  # el hash no llega a la interfaz
+    assert usuarios_repo.obtener_por_id(creado.id) == creado
+    assert usuarios_repo.obtener_por_nombre("TAI") == creado  # sin distinguir mayúsculas
+
+
+def test_crear_usuario_repetido_lanza_error(fabrica_sesiones):
+    usuarios_repo.crear("tai", HASH_PRUEBA)
+
+    with pytest.raises(usuarios_repo.UsuarioRepetidoError, match="Ya existe"):
+        usuarios_repo.crear("TAI", HASH_PRUEBA)
+
+
+def test_crear_usuario_datos_no_validos(fabrica_sesiones):
+    with pytest.raises(ValueError, match="obligatorio"):
+        usuarios_repo.crear("   ", HASH_PRUEBA)
+    with pytest.raises(ValueError, match="Rol no válido"):
+        usuarios_repo.crear("Matt", HASH_PRUEBA, rol="jefe")
+    with pytest.raises(ValueError, match="hash"):
+        usuarios_repo.crear("Matt", "")
+
+
+def test_listar_usuarios_ordenados(fabrica_sesiones):
+    usuarios_repo.crear("Sora", HASH_PRUEBA)
+    usuarios_repo.crear("Izzy", HASH_PRUEBA, rol="admin")
+
+    usuarios = usuarios_repo.listar_todos()
+
+    assert [u.nombre_usuario for u in usuarios] == ["Izzy", "Sora"]
+    assert [u.es_admin for u in usuarios] == [True, False]
+
+
+def test_cambiar_rol(fabrica_sesiones):
+    sora = usuarios_repo.crear("Sora", HASH_PRUEBA)
+
+    assert usuarios_repo.cambiar_rol(sora.id, "admin").es_admin is True
+    assert usuarios_repo.obtener_por_id(sora.id).rol == "admin"
+    assert usuarios_repo.cambiar_rol(999, "admin") is None
+    with pytest.raises(ValueError, match="Rol no válido"):
+        usuarios_repo.cambiar_rol(sora.id, "jefe")
+
+
+def test_obtener_credenciales(fabrica_sesiones):
+    usuarios_repo.crear("Mimi", HASH_PRUEBA)
+
+    credenciales = usuarios_repo.obtener_credenciales("mimi")
+
+    assert credenciales.usuario.nombre_usuario == "Mimi"
+    assert credenciales.password_hash == HASH_PRUEBA
+    assert usuarios_repo.obtener_credenciales("nadie") is None
