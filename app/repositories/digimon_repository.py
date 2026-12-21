@@ -20,7 +20,7 @@ from app.models import Atributo, Digimon, Tipo
 from app.schemas import DigimonDTO, PaginaDigimon
 
 LONGITUD_MAXIMA_NOMBRE = 50
-TAMANO_PAGINA = 10
+TAMANO_PAGINA = 15
 
 # Columnas por las que se puede ordenar el listado.
 ORDENES = ("nombre", "etapa", "atributo", "tipo")
